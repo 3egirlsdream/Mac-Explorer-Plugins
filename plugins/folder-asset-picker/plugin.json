@@ -1,0 +1,44 @@
+{
+  "id": "com.macexplorer.plugin.asset-picker",
+  "name": "文件夹免费图标与素材下载器",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "runtime": "wasm-wasip1",
+  "entry": "folder_asset_picker.wasm",
+  "architecture": "wasm32",
+  "icon": "apps",
+  "iconFile": "icon.png",
+  "category": "network",
+  "summary": "右键文件夹打开双栏面板直连 Iconify 开源图标库，搜索、翻页并一键下载 SVG/PNG 到目录",
+  "tags": ["图标库", "Iconify", "素材下载", "双栏面板", "SVG"],
+  "description": "无需打开浏览器找图标：右键任意素材文件夹打开双栏交互面板，直连免 API Key 的 Iconify 开源矢量图标 API（覆盖 Fluent、Lucide、Material、Heroicons 等 20 万+ 图标），支持实时搜索、触底自动翻页加载、颜色定制及一键批量下载 SVG 或高清 PNG。",
+  "homepage": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
+  "repository": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
+  "changelog": "1.0.0 首次发布，支持 Iconify 实时搜索、触底分页、着色配置与 SVG/PNG 批量下载。",
+  "developer": "MacExplorer社区",
+  "paid": false,
+  "trialDays": 0,
+  "permissions": [
+    "files:read",
+    "files:write-output",
+    "tools:canvas",
+    "network",
+    "storage"
+  ],
+  "limits": {
+    "maxMemoryMb": 128,
+    "maxDataMb": 64
+  },
+  "commands": [
+    {
+      "id": "pick-assets",
+      "title": "搜索并下载免费开源图标…",
+      "icon": "apps",
+      "match": {
+        "target": "directories",
+        "minSelection": 1,
+        "maxSelection": 1
+      }
+    }
+  ]
+}

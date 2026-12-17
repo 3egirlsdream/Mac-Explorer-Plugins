@@ -1,0 +1,43 @@
+{
+  "id": "com.macexplorer.plugin.icon-slicer",
+  "name": "全套图标与表情包切图机",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "runtime": "wasm-wasip1",
+  "entry": "icon_asset_slicer.wasm",
+  "architecture": "wasm32",
+  "icon": "apps",
+  "iconFile": "icon.png",
+  "category": "media",
+  "summary": "一张高清方图一键输出 macOS .icns、iOS AppIcon、Web Favicon+PWA 或微信表情包全套规范尺寸",
+  "tags": ["图标", "AppIcon", "Favicon", "表情包", "切图"],
+  "description": "面向开发者与设计师的零配置图标切图工具：右键任意高清图片，一键按 macOS 图标集（含 .icns）、iOS AppIcon（含 Contents.json）、Web Favicon + PWA（含 site.webmanifest 与 .ico）或微信表情包规范输出全套尺寸到独立子目录。",
+  "homepage": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
+  "repository": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
+  "changelog": "1.0.0 首次发布，支持 macOS、iOS、Web/PWA 与微信表情包四套规范尺寸。",
+  "developer": "MacExplorer社区",
+  "paid": false,
+  "trialDays": 0,
+  "permissions": [
+    "files:read",
+    "files:write-output",
+    "tools:image"
+  ],
+  "limits": {
+    "maxMemoryMb": 128,
+    "maxDataMb": 16
+  },
+  "commands": [
+    {
+      "id": "slice-icons",
+      "title": "生成全套图标 / 表情包尺寸…",
+      "icon": "apps",
+      "match": {
+        "target": "files",
+        "extensions": [".png", ".jpg", ".jpeg", ".webp", ".svg", ".heic"],
+        "minSelection": 1,
+        "maxSelection": 1
+      }
+    }
+  ]
+}

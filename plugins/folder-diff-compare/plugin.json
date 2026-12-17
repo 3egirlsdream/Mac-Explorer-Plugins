@@ -1,0 +1,43 @@
+{
+  "id": "com.macexplorer.plugin.folder-diff",
+  "name": "文件与目录找不同",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "runtime": "wasm-wasip1",
+  "entry": "folder_diff_compare.wasm",
+  "architecture": "wasm32",
+  "icon": "code",
+  "iconFile": "icon.png",
+  "category": "dev",
+  "summary": "选中 2 个文件或 2 个文件夹，通过原生 SHA-256 哈希秒速对比相同、修改、新增与缺失项",
+  "tags": ["对比", "Diff", "哈希", "文件夹"],
+  "description": "选中任意两个文件或两个文件夹即可执行精确内容比对：文件模式支持 SHA-256 校验与文本行级差异摘要；文件夹模式递归扫描所有子文件，清晰列出完全一致、内容变更、仅左侧存在与仅右侧存在的清单，并生成 Markdown 对比报告。",
+  "homepage": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
+  "repository": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
+  "changelog": "1.0.0 首次发布，支持双文件与双目录递归 SHA-256 差异对比与报告导出。",
+  "developer": "MacExplorer社区",
+  "paid": false,
+  "trialDays": 0,
+  "permissions": [
+    "files:read",
+    "files:write-output",
+    "tools:hash",
+    "clipboard"
+  ],
+  "limits": {
+    "maxMemoryMb": 128,
+    "maxDataMb": 16
+  },
+  "commands": [
+    {
+      "id": "compare",
+      "title": "对比两项差异（找不同）",
+      "icon": "code",
+      "match": {
+        "target": "any",
+        "minSelection": 2,
+        "maxSelection": 2
+      }
+    }
+  ]
+}

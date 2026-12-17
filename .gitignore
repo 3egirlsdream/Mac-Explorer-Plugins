@@ -1,0 +1,7 @@
+target/
+vendor/
+build/
+.DS_Store
+__pycache__/
+*.pyc
+test-fixtures/.mock-uploads/

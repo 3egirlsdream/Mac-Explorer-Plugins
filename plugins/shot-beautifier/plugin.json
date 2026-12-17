@@ -1,0 +1,44 @@
+{
+  "id": "com.macexplorer.plugin.shot-beautifier",
+  "name": "截图精装美化器",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "runtime": "wasm-wasip1",
+  "entry": "shot_beautifier.wasm",
+  "architecture": "wasm32",
+  "icon": "image",
+  "iconFile": "icon.png",
+  "category": "media",
+  "summary": "一键给普通截图套上渐变背景、圆角阴影、macOS 窗口标题栏与底部签名水印",
+  "tags": ["截图", "美化", "画布", "社交卡片"],
+  "description": "基于宿主原生 Skia 2D 画布引擎，右键截图一键添加多种高级渐变底色、自适应圆角与柔和投影、macOS 红黄绿窗口标题栏及自定义签名文字，轻松出图分享到博客、小红书与周报。",
+  "homepage": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
+  "repository": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
+  "changelog": "1.0.0 首次发布，支持 6 种渐变背景预设、macOS 窗口外框与签名水印。",
+  "developer": "MacExplorer社区",
+  "paid": false,
+  "trialDays": 0,
+  "permissions": [
+    "files:read",
+    "files:write-output",
+    "tools:image",
+    "tools:canvas"
+  ],
+  "limits": {
+    "maxMemoryMb": 128,
+    "maxDataMb": 16
+  },
+  "commands": [
+    {
+      "id": "beautify",
+      "title": "截图精装美化…",
+      "icon": "image",
+      "match": {
+        "target": "files",
+        "extensions": [".png", ".jpg", ".jpeg", ".webp", ".heic", ".heif"],
+        "minSelection": 1,
+        "maxSelection": 20
+      }
+    }
+  ]
+}

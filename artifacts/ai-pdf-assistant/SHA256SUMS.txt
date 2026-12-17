@@ -1,0 +1,3 @@
+# Mac Explorer Plugin Artifact Checksum
+945d76fe0b4a07299b7e8f2d1ec9fbc5a258415c6f94d749e39e8a4ac8e35104  ai-pdf-assistant-1.0.0.mexplug
+# mexplug-pack output: /Users/jiangxinji/Documents/Mac-Explorer-Plugins/artifacts/ai-pdf-assistant/ai-pdf-assistant-1.0.0.mexplug (sha256: 945d76fe0b4a07299b7e8f2d1ec9fbc5a258415c6f94d749e39e8a4ac8e35104)

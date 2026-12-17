@@ -1,0 +1,68 @@
+{
+  "id": "com.macexplorer.plugin.ai-image",
+  "name": "图片 AI 抠图与智能命名",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "runtime": "wasm-wasip1",
+  "entry": "ai_image_helper.wasm",
+  "architecture": "wasm32",
+  "icon": "image",
+  "iconFile": "icon.png",
+  "category": "ai",
+  "summary": "一键调用 Remove.bg 兼容接口抠图输出透明 PNG，或调用视觉大模型看图自动生成清晰文件名与标签",
+  "tags": ["AI", "抠图", "智能命名", "视觉模型"],
+  "description": "两大常用图片 AI 工具合一：① 对接 Remove.bg 兼容去背景 API 一键输出透明底 PNG；② 调用 OpenAI 兼容多模态视觉模型识别图片内容，生成语义清晰的文件名、描述与标签，并可一键导出规范命名副本。",
+  "homepage": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
+  "repository": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
+  "changelog": "1.0.0 首次发布，支持 AI 抠图去背景与视觉模型看图智能命名。",
+  "developer": "MacExplorer社区",
+  "paid": false,
+  "trialDays": 0,
+  "permissions": [
+    "files:read",
+    "files:write-output",
+    "tools:image",
+    "network",
+    "storage",
+    "secrets",
+    "clipboard"
+  ],
+  "limits": {
+    "maxMemoryMb": 192,
+    "maxDataMb": 16
+  },
+  "settingsSchema": {
+    "title": "抠图与视觉大模型接口配置",
+    "fields": [
+      { "id": "removeBgUrl", "type": "text", "label": "抠图 API URL（Remove.bg 兼容）", "default": "https://api.remove.bg/v1.0/removebg" },
+      { "id": "removeBgKey", "type": "password", "label": "抠图 API Key（X-Api-Key）", "secret": true },
+      { "id": "visionBaseUrl", "type": "text", "label": "视觉模型 Base URL（OpenAI 兼容）", "default": "https://api.openai.com/v1" },
+      { "id": "visionModel", "type": "text", "label": "视觉模型名称", "default": "gpt-4o-mini" },
+      { "id": "visionApiKey", "type": "password", "label": "视觉模型 API Key", "secret": true }
+    ]
+  },
+  "commands": [
+    {
+      "id": "remove-bg",
+      "title": "AI 一键抠图去背景…",
+      "icon": "image",
+      "match": {
+        "target": "files",
+        "extensions": [".png", ".jpg", ".jpeg", ".webp", ".heic"],
+        "minSelection": 1,
+        "maxSelection": 20
+      }
+    },
+    {
+      "id": "smart-name",
+      "title": "AI 看图智能起名与打标…",
+      "icon": "image",
+      "match": {
+        "target": "files",
+        "extensions": [".png", ".jpg", ".jpeg", ".webp", ".heic"],
+        "minSelection": 1,
+        "maxSelection": 10
+      }
+    }
+  ]
+}

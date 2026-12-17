@@ -1,0 +1,3 @@
+# Mac Explorer Plugin Artifact Checksum
+ae1416d40f7730bcd1cb65dcb9ca59d58010de60da3887490f127ae3693933e8  ai-media-transcribe-1.0.0.mexplug
+# mexplug-pack output: /Users/jiangxinji/Documents/Mac-Explorer-Plugins/artifacts/ai-media-transcribe/ai-media-transcribe-1.0.0.mexplug (sha256: ae1416d40f7730bcd1cb65dcb9ca59d58010de60da3887490f127ae3693933e8)

@@ -1,0 +1,56 @@
+{
+  "id": "com.macexplorer.plugin.quick-upload",
+  "name": "图床与文件快传",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "runtime": "wasm-wasip1",
+  "entry": "quick_upload_link.wasm",
+  "architecture": "wasm32",
+  "icon": "apps",
+  "iconFile": "icon.png",
+  "category": "network",
+  "summary": "右键上传图片或文件到自定义图床/快传服务（可选自动压 WebP），自动复制直链或 Markdown 链接",
+  "tags": ["图床", "上传", "Markdown", "分享"],
+  "description": "支持任意标准 Multipart HTTP 上传端点（Lsky、Chevereto、自建图床或内网快传）：上传图片前可选自动压缩为更轻量的 WebP，完成后自动按 JSON 路径提取直链、写入剪贴板并在结果卡片提供一键打开链接。",
+  "homepage": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
+  "repository": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
+  "changelog": "1.0.0 首次发布，支持 WebP 预压缩、自定义认证头、多路径 URL 提取与剪贴板直出。",
+  "developer": "MacExplorer社区",
+  "paid": false,
+  "trialDays": 0,
+  "permissions": [
+    "files:read",
+    "tools:image",
+    "network",
+    "storage",
+    "secrets",
+    "clipboard"
+  ],
+  "limits": {
+    "maxMemoryMb": 128,
+    "maxDataMb": 16
+  },
+  "settingsSchema": {
+    "title": "图床与快传接口配置",
+    "fields": [
+      { "id": "uploadUrl", "type": "text", "label": "上传接口 URL", "placeholder": "https://your-host.example/api/upload", "required": true },
+      { "id": "fieldName", "type": "text", "label": "文件表单字段名", "default": "file" },
+      { "id": "authHeader", "type": "text", "label": "认证请求头名", "default": "Authorization" },
+      { "id": "apiToken", "type": "password", "label": "Token / API Key", "secret": true },
+      { "id": "urlJsonPath", "type": "text", "label": "响应 URL JSON 路径（逗号分隔回退）", "default": "data.url,url,data.links.url" }
+    ]
+  },
+  "commands": [
+    {
+      "id": "upload",
+      "title": "上传并复制链接…",
+      "icon": "apps",
+      "match": {
+        "target": "files",
+        "anyFile": true,
+        "minSelection": 1,
+        "maxSelection": 20
+      }
+    }
+  ]
+}

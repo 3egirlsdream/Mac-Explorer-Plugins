@@ -1,0 +1,56 @@
+{
+  "id": "com.macexplorer.plugin.ai-transcribe",
+  "name": "音视频转字幕与纪要",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "runtime": "wasm-wasip1",
+  "entry": "ai_media_transcribe.wasm",
+  "architecture": "wasm32",
+  "icon": "audio",
+  "iconFile": "icon.png",
+  "category": "ai",
+  "summary": "右键录音或视频自动抽音频 → 调用 Whisper 兼容接口转 .srt 字幕，并一键整理结构化会议纪要",
+  "tags": ["AI", "语音转字幕", "SRT", "会议纪要"],
+  "description": "视频自动通过宿主原生能力提取轻量 M4A 音频减少上传体积，对接 OpenAI Whisper 兼容语音识别接口生成标准 .srt 字幕文件，并可选同步调用大模型输出带核心结论与行动项的 Markdown 会议纪要。",
+  "homepage": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
+  "repository": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
+  "changelog": "1.0.0 首次发布，支持视频抽音频、Whisper SRT 转写与会议纪要生成。",
+  "developer": "MacExplorer社区",
+  "paid": false,
+  "trialDays": 0,
+  "permissions": [
+    "files:read",
+    "files:write-output",
+    "tools:media",
+    "network",
+    "storage",
+    "secrets",
+    "clipboard"
+  ],
+  "limits": {
+    "maxMemoryMb": 128,
+    "maxDataMb": 16
+  },
+  "settingsSchema": {
+    "title": "语音与大模型接口配置（OpenAI 兼容）",
+    "fields": [
+      { "id": "baseUrl", "type": "text", "label": "API Base URL", "default": "https://api.openai.com/v1", "required": true },
+      { "id": "whisperModel", "type": "text", "label": "转写模型", "default": "whisper-1" },
+      { "id": "chatModel", "type": "text", "label": "纪要整理模型", "default": "gpt-4o-mini" },
+      { "id": "apiKey", "type": "password", "label": "API Key", "secret": true }
+    ]
+  },
+  "commands": [
+    {
+      "id": "transcribe",
+      "title": "AI 转字幕与会议纪要…",
+      "icon": "audio",
+      "match": {
+        "target": "files",
+        "extensions": [".mp4", ".mov", ".m4v", ".m4a", ".mp3", ".wav", ".flac", ".aac"],
+        "minSelection": 1,
+        "maxSelection": 10
+      }
+    }
+  ]
+}

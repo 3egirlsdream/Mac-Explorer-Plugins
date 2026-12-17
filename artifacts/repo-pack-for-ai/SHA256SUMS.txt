@@ -1,0 +1,3 @@
+# Mac Explorer Plugin Artifact Checksum
+2543a7d8cb4c6197f7081cc096bb9c47ed5bb456468b654a50e954735e96c0f0  repo-pack-for-ai-1.0.0.mexplug
+# mexplug-pack output: /Users/jiangxinji/Documents/Mac-Explorer-Plugins/artifacts/repo-pack-for-ai/repo-pack-for-ai-1.0.0.mexplug (sha256: 2543a7d8cb4c6197f7081cc096bb9c47ed5bb456468b654a50e954735e96c0f0)

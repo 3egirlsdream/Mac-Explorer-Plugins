@@ -1,0 +1,53 @@
+{
+  "id": "com.macexplorer.plugin.local-vault",
+  "name": "本地加密保险箱",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "runtime": "wasm-wasip1",
+  "entry": "local_vault_encrypt.wasm",
+  "architecture": "wasm32",
+  "icon": "compress",
+  "iconFile": "icon.png",
+  "category": "files",
+  "summary": "将文件或文件夹本地 AES-256-GCM 密码加密为 .mevault 保险箱，并支持一键输入密码解密还原",
+  "tags": ["加密", "保险箱", "AES-256", "安全"],
+  "description": "纯本地零联网的文件加密保险箱：选中任意文件或文件夹打包并使用 PBKDF2-HMAC-SHA256 + AES-256-GCM 认证加密生成 .mevault 文件，支持保存密码提示；右键 .mevault 即可输入密码验证完整性并一键解密还原。",
+  "homepage": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
+  "repository": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
+  "changelog": "1.0.0 首次发布，支持 AES-256-GCM 加密打包与密码解密还原。",
+  "developer": "MacExplorer社区",
+  "paid": false,
+  "trialDays": 0,
+  "permissions": [
+    "files:read",
+    "files:write-output",
+    "tools:zip"
+  ],
+  "limits": {
+    "maxMemoryMb": 256,
+    "maxDataMb": 16
+  },
+  "commands": [
+    {
+      "id": "encrypt",
+      "title": "加密为保险箱（.mevault）…",
+      "icon": "compress",
+      "match": {
+        "target": "any",
+        "minSelection": 1,
+        "maxSelection": 50
+      }
+    },
+    {
+      "id": "decrypt",
+      "title": "解密保险箱（.mevault）…",
+      "icon": "options",
+      "match": {
+        "target": "files",
+        "extensions": [".mevault"],
+        "minSelection": 1,
+        "maxSelection": 1
+      }
+    }
+  ]
+}

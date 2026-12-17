@@ -1,0 +1,55 @@
+{
+  "id": "com.macexplorer.plugin.photo-grid",
+  "name": "九宫格切图与胶片联系表",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "runtime": "wasm-wasip1",
+  "entry": "photo_grid_contact.wasm",
+  "architecture": "wasm32",
+  "icon": "image",
+  "iconFile": "icon.png",
+  "category": "media",
+  "summary": "单图一键切九宫格/小红书 3:4 连图；多图自动读取相机 EXIF 拼复古胶片联系表",
+  "tags": ["九宫格", "切图", "胶片", "EXIF", "拼图"],
+  "description": "面向摄影师与社交内容创作者的实用图片排版插件：支持将单张大图一键切分为 3×3 九宫格、2×2 四宫格或小红书 3:4 三连图；支持选中多张照片自动读取 EXIF 机型、镜头、光圈快门与 ISO 拼成复古胶片联系表大图。",
+  "homepage": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
+  "repository": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
+  "changelog": "1.0.0 首次发布，支持多规格切图与 EXIF 胶片联系表合成。",
+  "developer": "MacExplorer社区",
+  "paid": false,
+  "trialDays": 0,
+  "permissions": [
+    "files:read",
+    "files:write-output",
+    "tools:image",
+    "tools:canvas"
+  ],
+  "limits": {
+    "maxMemoryMb": 192,
+    "maxDataMb": 16
+  },
+  "commands": [
+    {
+      "id": "slice-grid",
+      "title": "九宫格 / 社交比例切图…",
+      "icon": "image",
+      "match": {
+        "target": "files",
+        "extensions": [".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"],
+        "minSelection": 1,
+        "maxSelection": 10
+      }
+    },
+    {
+      "id": "contact-sheet",
+      "title": "生成复古胶片联系表…",
+      "icon": "image",
+      "match": {
+        "target": "files",
+        "extensions": [".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"],
+        "minSelection": 2,
+        "maxSelection": 36
+      }
+    }
+  ]
+}

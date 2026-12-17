@@ -1,0 +1,55 @@
+{
+  "id": "com.macexplorer.plugin.ai-pdf",
+  "name": "PDF 智能速读与翻译",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "runtime": "wasm-wasip1",
+  "entry": "ai_pdf_assistant.wasm",
+  "architecture": "wasm32",
+  "icon": "pdf",
+  "iconFile": "icon.png",
+  "category": "ai",
+  "summary": "右键 PDF 提取全文并调用 OpenAI 兼容大模型，一键生成核心摘要、合同风险体检或中英双语翻译",
+  "tags": ["AI", "PDF", "翻译", "摘要", "合同体检"],
+  "description": "结合宿主原生 PDF 文本提取（支持 OCR）与可自定义 OpenAI 兼容接口（OpenAI / DeepSeek / 通义千问 / 本地 Ollama 等），右键 PDF 一键生成结构化摘要、合同条款风险体检报告或中英双语对照 Markdown。",
+  "homepage": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
+  "repository": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
+  "changelog": "1.0.0 首次发布，支持 PDF 摘要、风险体检与中英双语翻译。",
+  "developer": "MacExplorer社区",
+  "paid": false,
+  "trialDays": 0,
+  "permissions": [
+    "files:read",
+    "files:write-output",
+    "tools:pdf",
+    "network",
+    "storage",
+    "secrets",
+    "clipboard"
+  ],
+  "limits": {
+    "maxMemoryMb": 128,
+    "maxDataMb": 16
+  },
+  "settingsSchema": {
+    "title": "大模型接口配置（OpenAI 兼容）",
+    "fields": [
+      { "id": "baseUrl", "type": "text", "label": "API Base URL", "default": "https://api.openai.com/v1", "required": true },
+      { "id": "model", "type": "text", "label": "模型名称", "default": "gpt-4o-mini", "required": true },
+      { "id": "apiKey", "type": "password", "label": "API Key", "secret": true }
+    ]
+  },
+  "commands": [
+    {
+      "id": "analyze-pdf",
+      "title": "AI 速读 / 风险体检 / 双语翻译…",
+      "icon": "pdf",
+      "match": {
+        "target": "files",
+        "extensions": [".pdf"],
+        "minSelection": 1,
+        "maxSelection": 5
+      }
+    }
+  ]
+}

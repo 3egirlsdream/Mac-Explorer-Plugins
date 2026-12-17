@@ -1,0 +1,32 @@
+[workspace]
+resolver = "2"
+members = [
+    "plugins/privacy-sanitizer",
+    "plugins/local-vault-encrypt",
+    "plugins/repo-pack-for-ai",
+    "plugins/folder-diff-compare",
+    "plugins/shot-beautifier",
+    "plugins/photo-grid-contact",
+    "plugins/code-card-snap",
+    "plugins/icon-asset-slicer",
+    "plugins/pdf-watermark-shield",
+    "plugins/video-contact-sheet",
+    "plugins/quick-upload-link",
+    "plugins/ai-pdf-assistant",
+    "plugins/ai-media-transcribe",
+    "plugins/ai-image-helper",
+    "plugins/cover-studio",
+    "plugins/folder-asset-picker",
+]
+
+[workspace.dependencies]
+macexplorer_plugin_sdk = { path = "vendor/sdk/sdk/rust" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+
+[profile.release]
+opt-level = "z"
+lto = true
+strip = true
+codegen-units = 1

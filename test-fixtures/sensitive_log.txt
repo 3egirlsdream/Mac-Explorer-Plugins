@@ -1,0 +1,8 @@
+2026-12-17 INFO User Alice logged in
+Phone: 13812345678, Backup: +86-13987654321
+Email: alice.wang@example.com, ops@company.org
+ID Card: 11010119900307123X
+Bank Card: 6222021234567890123
+OpenAI Key: sk-proj-abc1234567890XYZ9876543210
+GitHub Token: ghp_1234567890abcdefABCDEF1234567890ab
+AWS Key: AKIAIOSFODNN7EXAMPLE

@@ -1,0 +1,21 @@
+{
+  "clipboardText": "![screenshot_demo.png](http://127.0.0.1:18923/files/converted.webp)",
+  "modifiedPaths": [],
+  "notification": "已上传 1 个文件并复制链接到剪贴板",
+  "outputs": [],
+  "resultView": {
+    "copyAllText": "![screenshot_demo.png](http://127.0.0.1:18923/files/converted.webp)",
+    "items": [
+      {
+        "copyable": true,
+        "label": "screenshot_demo.png",
+        "value": "![screenshot_demo.png](http://127.0.0.1:18923/files/converted.webp)"
+      }
+    ],
+    "openUrl": "http://127.0.0.1:18923/files/converted.webp",
+    "openUrlLabel": "在浏览器打开链接",
+    "summary": "分享链接已自动复制到系统剪贴板。",
+    "title": "上传完成"
+  },
+  "warnings": []
+}

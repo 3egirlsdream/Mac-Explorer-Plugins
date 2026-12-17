@@ -1,0 +1,44 @@
+{
+  "id": "com.macexplorer.plugin.code-card",
+  "name": "代码与笔记颜值卡片",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "runtime": "wasm-wasip1",
+  "entry": "code_card_snap.wasm",
+  "architecture": "wasm32",
+  "icon": "code",
+  "iconFile": "icon.png",
+  "category": "dev",
+  "summary": "将源码或 Markdown 文件渲染成带语法高亮、行号、窗口圆点与渐变背景的精美分享长图",
+  "tags": ["代码卡片", "语法高亮", "分享图", "Markdown"],
+  "description": "类似 Ray.so / Carbon 的本地零联网代码分享图工具：右键任意代码或 Markdown 文件，自动按词法高亮渲染为带渐变底色、柔和投影、macOS 红黄绿窗口栏和行号的高清分享 PNG 图片。",
+  "homepage": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
+  "repository": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
+  "changelog": "1.0.0 首次发布，支持暗夜/浅色/北欧三套配色与富文本语法着色。",
+  "developer": "MacExplorer社区",
+  "paid": false,
+  "trialDays": 0,
+  "permissions": [
+    "files:read",
+    "files:write-output",
+    "tools:canvas"
+  ],
+  "limits": {
+    "maxMemoryMb": 128,
+    "maxDataMb": 16
+  },
+  "commands": [
+    {
+      "id": "render-code-card",
+      "title": "生成代码/笔记分享卡片…",
+      "icon": "code",
+      "match": {
+        "target": "files",
+        "extensions": [".rs", ".ts", ".tsx", ".js", ".jsx", ".py", ".cs", ".go", ".java", ".swift", ".c", ".cpp", ".h", ".json", ".yaml", ".yml", ".toml", ".sh", ".sql", ".md", ".txt"],
+        "textFiles": true,
+        "minSelection": 1,
+        "maxSelection": 10
+      }
+    }
+  ]
+}

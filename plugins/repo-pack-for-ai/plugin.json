@@ -1,0 +1,42 @@
+{
+  "id": "com.macexplorer.plugin.repo-pack-ai",
+  "name": "AI 源码打包器",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "runtime": "wasm-wasip1",
+  "entry": "repo_pack_for_ai.wasm",
+  "architecture": "wasm32",
+  "icon": "code",
+  "iconFile": "icon.png",
+  "category": "dev",
+  "summary": "一键将项目文件夹整理为带目录树与 Token 估算的干净 Markdown/XML，直接喂给大模型",
+  "tags": ["AI", "代码打包", "Prompt", "开发"],
+  "description": "右键任意项目文件夹，自动忽略 .git、node_modules、target、构建产物及二进制文件，生成结构清晰的目录树与源码汇总文档（支持 Markdown 或 XML 格式），估算 Token 数量并支持一键复制到剪贴板。",
+  "homepage": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
+  "repository": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
+  "changelog": "1.0.0 首次发布，支持目录树生成、自定义忽略规则、Token 估算与剪贴板直出。",
+  "developer": "MacExplorer社区",
+  "paid": false,
+  "trialDays": 0,
+  "permissions": [
+    "files:read",
+    "files:write-output",
+    "clipboard"
+  ],
+  "limits": {
+    "maxMemoryMb": 128,
+    "maxDataMb": 16
+  },
+  "commands": [
+    {
+      "id": "pack-for-ai",
+      "title": "打包项目源码喂给 AI…",
+      "icon": "code",
+      "match": {
+        "target": "directories",
+        "minSelection": 1,
+        "maxSelection": 1
+      }
+    }
+  ]
+}

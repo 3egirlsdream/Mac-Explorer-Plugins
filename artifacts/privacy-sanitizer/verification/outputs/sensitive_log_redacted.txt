@@ -1,0 +1,8 @@
+2026-12-17 INFO User Alice logged in
+Phone: 138****5678, Backup: +86-139****4321
+Email: a***@example.com, o***@company.org
+ID Card: 110***********123X
+Bank Card: 6222***********0123
+OpenAI Key: sk-proj-********3210
+GitHub Token: ghp_********90ab
+AWS Key: AKIA********MPLE

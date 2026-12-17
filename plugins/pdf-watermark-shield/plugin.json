@@ -1,0 +1,45 @@
+{
+  "id": "com.macexplorer.plugin.pdf-watermark",
+  "name": "PDF 防泄密满屏水印",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "runtime": "wasm-wasip1",
+  "entry": "pdf_watermark_shield.wasm",
+  "architecture": "wasm32",
+  "icon": "pdf",
+  "iconFile": "icon.png",
+  "category": "document",
+  "summary": "发简历、报价单、合同或证件扫描件前，一键为 PDF 每页铺满斜向半透明防盗水印",
+  "tags": ["PDF", "水印", "防泄密", "办公"],
+  "description": "使用宿主原生 PDF 栅格化、Skia 矢量画布合成与 PDF 重组能力，无需上传云端即可在本地为多页 PDF 铺满斜向防盗文字水印，支持自定义文字、透明度、角度与密度。",
+  "homepage": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
+  "repository": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
+  "changelog": "1.0.0 首次发布，支持多页 PDF 满屏斜向防盗水印。",
+  "developer": "MacExplorer社区",
+  "paid": false,
+  "trialDays": 0,
+  "permissions": [
+    "files:read",
+    "files:write-output",
+    "tools:pdf",
+    "tools:image",
+    "tools:canvas"
+  ],
+  "limits": {
+    "maxMemoryMb": 256,
+    "maxDataMb": 16
+  },
+  "commands": [
+    {
+      "id": "watermark-pdf",
+      "title": "PDF 铺满防盗水印…",
+      "icon": "pdf",
+      "match": {
+        "target": "files",
+        "extensions": [".pdf"],
+        "minSelection": 1,
+        "maxSelection": 10
+      }
+    }
+  ]
+}

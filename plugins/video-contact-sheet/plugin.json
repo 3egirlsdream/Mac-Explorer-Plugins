@@ -1,0 +1,45 @@
+{
+  "id": "com.macexplorer.plugin.video-sheet",
+  "name": "视频剧情缩略图墙",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "runtime": "wasm-wasip1",
+  "entry": "video_contact_sheet.wasm",
+  "architecture": "wasm32",
+  "icon": "video",
+  "iconFile": "icon.png",
+  "category": "media",
+  "summary": "一键抽取视频多个关键画面，合成为带时间轴编号的 3×3 / 4×4 剧情缩略图预览墙",
+  "tags": ["视频", "缩略图墙", "抽帧", "预览"],
+  "description": "剪辑师与素材库管理必备：右键视频文件自动采样多帧画面，在本地合成为一张带文件名与时间码角标的 2×2 / 3×3 / 4×4 剧情总览大图，无需点开播放器即可快速浏览视频内容。",
+  "homepage": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
+  "repository": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
+  "changelog": "1.0.0 首次发布，支持视频多帧采样与自定义网格剧情墙合成。",
+  "developer": "MacExplorer社区",
+  "paid": false,
+  "trialDays": 0,
+  "permissions": [
+    "files:read",
+    "files:write-output",
+    "tools:media",
+    "tools:image",
+    "tools:canvas"
+  ],
+  "limits": {
+    "maxMemoryMb": 256,
+    "maxDataMb": 16
+  },
+  "commands": [
+    {
+      "id": "make-sheet",
+      "title": "生成视频剧情缩略图墙…",
+      "icon": "video",
+      "match": {
+        "target": "files",
+        "extensions": [".mp4", ".mov", ".m4v"],
+        "minSelection": 1,
+        "maxSelection": 10
+      }
+    }
+  ]
+}
