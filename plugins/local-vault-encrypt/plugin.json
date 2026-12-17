@@ -1,7 +1,7 @@
 {
   "id": "com.macexplorer.plugin.local-vault",
-  "name": "本地加密保险箱",
-  "version": "1.0.0",
+  "name": "密信胶囊",
+  "version": "2.0.0",
   "apiVersion": 3,
   "runtime": "wasm-wasip1",
   "entry": "local_vault_encrypt.wasm",
@@ -9,19 +9,20 @@
   "icon": "compress",
   "iconFile": "icon.png",
   "category": "files",
-  "summary": "将文件或文件夹本地 AES-256-GCM 密码加密为 .mevault 保险箱，并支持一键输入密码解密还原",
-  "tags": ["加密", "保险箱", "AES-256", "安全"],
-  "description": "纯本地零联网的文件加密保险箱：选中任意文件或文件夹打包并使用 PBKDF2-HMAC-SHA256 + AES-256-GCM 认证加密生成 .mevault 文件，支持保存密码提示；右键 .mevault 即可输入密码验证完整性并一键解密还原。",
+  "summary": "图种隐身（将加密文件藏进普通 PNG 图片）+ 浏览器零依赖离线自解压（单个 HTML 发给任何人直接解密）",
+  "tags": ["加密", "图种隐写", "HTML自解压", "AES-256", "安全"],
+  "description": "重新定义本地加密分享，专做压缩包密码做不到的两件事：1）图种隐身模式：用 AES-256-GCM 隐藏所有文件名与内容，无损写入普通 PNG 封面图，发微信/网盘表面就是普通图片；2）浏览器自解压模式：生成零依赖单文件离线 HTML 密信，发给没装 Mac Explorer 甚至用 Windows/手机的对方，浏览器双击输密码即可解密预览或下载。同时兼容解密旧版 .mevault 文件。",
   "homepage": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
   "repository": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
-  "changelog": "1.0.0 首次发布，支持 AES-256-GCM 加密打包与密码解密还原。",
+  "changelog": "2.0.0 全新重塑为「密信胶囊」：新增图种隐身（藏进普通 PNG 封面图）与浏览器零依赖离线自解压（单文件 HTML），隐藏全部文件名、防篡改封签并兼容解密旧版 .mevault。",
   "developer": "MacExplorer社区",
   "paid": false,
   "trialDays": 0,
   "permissions": [
     "files:read",
     "files:write-output",
-    "tools:zip"
+    "tools:zip",
+    "tools:canvas"
   ],
   "limits": {
     "maxMemoryMb": 256,
@@ -30,7 +31,7 @@
   "commands": [
     {
       "id": "encrypt",
-      "title": "加密为保险箱（.mevault）…",
+      "title": "封装密信胶囊（藏进图片 / 浏览器自解压）…",
       "icon": "compress",
       "match": {
         "target": "any",
@@ -40,11 +41,11 @@
     },
     {
       "id": "decrypt",
-      "title": "解密保险箱（.mevault）…",
+      "title": "解密密信胶囊（图种 PNG / HTML / 保险箱）…",
       "icon": "options",
       "match": {
         "target": "files",
-        "extensions": [".mevault"],
+        "extensions": [".png", ".html", ".htm", ".mevault"],
         "minSelection": 1,
         "maxSelection": 1
       }

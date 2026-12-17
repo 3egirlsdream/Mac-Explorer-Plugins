@@ -1,3 +1,3 @@
 # Mac Explorer Plugin Artifact Checksum
-c56c80531bc400326ce48a58ae60347d0c76ea4be858799feb2e342ea7e99183  local-vault-encrypt-1.0.0.mexplug
-# mexplug-pack output: /Users/jiangxinji/Documents/Mac-Explorer-Plugins/artifacts/local-vault-encrypt/local-vault-encrypt-1.0.0.mexplug (sha256: c56c80531bc400326ce48a58ae60347d0c76ea4be858799feb2e342ea7e99183)
+1da58d76b3ad1ba3d532d2390a5244dd026c36e1792605024161336a070f83c2  local-vault-encrypt-2.0.0.mexplug
+# mexplug-pack output: /Users/jiangxinji/Documents/Mac-Explorer-Plugins/artifacts/local-vault-encrypt/local-vault-encrypt-2.0.0.mexplug (sha256: 1da58d76b3ad1ba3d532d2390a5244dd026c36e1792605024161336a070f83c2)

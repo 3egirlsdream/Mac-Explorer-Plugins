@@ -6,7 +6,7 @@ e144076e520cff65d84225bed95d690c31bbfba5ee993f1924d1f7103e7a0eae  cover-studio-1
 be841afafc202bf688ca6f23aad4efe25ee623ca85eb2f7cb4341c95fbf919ec  folder-asset-picker-1.0.0.mexplug
 960e20dfd723def5606164ce8d5437ea0d1ec40600bf1f34c8364175672a7896  folder-diff-compare-1.0.0.mexplug
 c4bebf284f03ac1fd35517b4fa22ecaae37e744e2e82827a99532abe6d7822e1  icon-asset-slicer-1.0.0.mexplug
-c56c80531bc400326ce48a58ae60347d0c76ea4be858799feb2e342ea7e99183  local-vault-encrypt-1.0.0.mexplug
+1da58d76b3ad1ba3d532d2390a5244dd026c36e1792605024161336a070f83c2  local-vault-encrypt-2.0.0.mexplug
 ad342e2bc6658cdb4ec20a0d843f6212c20a9a6db4bdbc002c793e361cc03e03  pdf-watermark-shield-1.0.0.mexplug
 65af1403d9b2c91bc5d6648835f8e9f58cb46d771f89cd44aa4e5861d964558c  photo-grid-contact-1.0.0.mexplug
 d00e7f3344b74601f3affcd70e86527f36b17c64918c847aee5aabe84a4ccb1d  privacy-sanitizer-1.0.0.mexplug

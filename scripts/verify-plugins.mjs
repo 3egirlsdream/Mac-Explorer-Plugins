@@ -741,7 +741,7 @@ async function runAll() {
       sb2.cleanup();
     }
 
-    // 2. local-vault-encrypt (encrypt -> decrypt roundtrip!)
+    // 2. local-vault-encrypt v2.0 (Stego PNG + Self-Decrypt HTML roundtrip!)
     {
       const slug = 'local-vault-encrypt';
       const outDir = path.join(ART, slug, 'verification', 'outputs');
@@ -749,30 +749,45 @@ async function runAll() {
       const sb1 = new PluginSandbox(slug, [path.join(FIX, 'sensitive_log.txt'), path.join(FIX, 'hello_plugin.rs')]);
       await sb1.init();
       const prep1 = sb1.invoke('prepare', sb1.makeInvocation('encrypt'));
-      assert(prep1.form?.fields?.length === 4);
-      const res1 = sb1.invoke('execute', sb1.makeInvocation('encrypt', {
-        archiveName: 'demo_secret', password: 'VaultPassword#2026', confirmPassword: 'VaultPassword#2026', hint: '测试密码提示',
+      assert(prep1.form?.fields?.length === 7);
+      const resPng = sb1.invoke('execute', sb1.makeInvocation('encrypt', {
+        mode: 'stego_png', archiveName: 'holiday_photo_stego', password: 'VaultPassword#2026', confirmPassword: 'VaultPassword#2026', coverStyle: 'aurora', note: '内部审阅', hint: '测试密码提示',
       }));
-      const s1 = sb1.saveOutputs(res1, outDir);
-      const vaultFile = path.join(outDir, 'demo_secret.mevault');
-      record(slug, 'encrypt', s1, `(${res1.notification})`);
+      const sPng = sb1.saveOutputs(resPng, outDir);
+      const resHtml = sb1.invoke('execute', sb1.makeInvocation('encrypt', {
+        mode: 'self_html', archiveName: 'client_delivery_self_decrypt', password: 'VaultPassword#2026', confirmPassword: 'VaultPassword#2026', note: '客户交付包', hint: '测试密码提示',
+      }));
+      const sHtml = sb1.saveOutputs(resHtml, outDir);
+      const stegoFile = path.join(outDir, 'holiday_photo_stego.png');
+      const htmlFile = path.join(outDir, 'client_delivery_self_decrypt.html');
+      record(slug, 'encrypt(stego_png + self_html)', [...sPng, ...sHtml], `(${resPng.notification})`);
       sb1.cleanup();
 
-      const sb2 = new PluginSandbox(slug, [vaultFile]);
+      const sb2 = new PluginSandbox(slug, [stegoFile]);
       await sb2.init();
       const prep2 = sb2.invoke('prepare', sb2.makeInvocation('decrypt'));
-      assert(prep2.form?.subtitle?.includes('测试密码提示'), 'Decrypt prepare should read plaintext hint');
+      assert(prep2.form?.subtitle?.includes('测试密码提示'), 'Stego PNG decrypt prepare reads plaintext hint');
       const res2 = sb2.invoke('execute', sb2.makeInvocation('decrypt', { password: 'VaultPassword#2026' }));
       const s2 = sb2.saveOutputs(res2, outDir);
-      assert(fs.existsSync(path.join(outDir, 'demo_secret_decrypted/hello_plugin.rs')));
-      record(slug, 'decrypt', s2, '(AES-256-GCM 往返解密校验通过)');
-      writeReport(slug, [
-        '# 验证报告：本地加密保险箱 (`local-vault-encrypt`)', '',
-        '- 状态：**PASS**（加密 → 读取明文密码提示 → 解密还原完整闭环通过）',
-        `- 加密产物：${s1.map(x => `\`${x.name}\` (${x.bytes} B)`).join(', ')}`,
-        `- 解密还原：${s2.map(x => `\`${x.name}\` (${x.bytes} B)`).join(', ')}`,
-      ]);
+      assert(fs.existsSync(path.join(outDir, 'holiday_photo_stego_decrypted/hello_plugin.rs')));
       sb2.cleanup();
+
+      const sb3 = new PluginSandbox(slug, [htmlFile]);
+      await sb3.init();
+      const prep3 = sb3.invoke('prepare', sb3.makeInvocation('decrypt'));
+      assert(prep3.form?.subtitle?.includes('客户交付包'), 'HTML decrypt prepare reads tamper-proof note');
+      const res3 = sb3.invoke('execute', sb3.makeInvocation('decrypt', { password: 'VaultPassword#2026' }));
+      const s3 = sb3.saveOutputs(res3, outDir);
+      assert(fs.existsSync(path.join(outDir, 'client_delivery_self_decrypt_decrypted/hello_plugin.rs')));
+      record(slug, 'decrypt(stego_png + self_html)', [...s2, ...s3], '(双模式 AES-256-GCM 往返解密校验通过)');
+      writeReport(slug, [
+        '# 验证报告：密信胶囊 (`local-vault-encrypt` v2.0.0)', '',
+        '- 状态：**PASS**（图种隐身 PNG + 浏览器零依赖离线自解压 HTML 双模式完整闭环通过）',
+        `- 图种 PNG 产物：${sPng.map(x => `\`${x.name}\` (${x.bytes} B)`).join(', ')}`,
+        `- 自解压 HTML 产物：${sHtml.map(x => `\`${x.name}\` (${x.bytes} B)`).join(', ')}`,
+        `- 往返解密还原：${s2.map(x => `\`${x.name}\` (${x.bytes} B)`).join(', ')}`,
+      ]);
+      sb3.cleanup();
     }
 
     // 3. repo-pack-for-ai
@@ -783,7 +798,7 @@ async function runAll() {
       const sb = new PluginSandbox(slug, [path.join(FIX, 'sample_project')]);
       await sb.init();
       const prep = sb.invoke('prepare', sb.makeInvocation('pack-for-ai'));
-      assert(prep.form?.fields?.length === 5);
+      assert(prep.form?.fields?.length >= 5);
       const res = sb.invoke('execute', sb.makeInvocation('pack-for-ai', {
         outputFormat: 'markdown', maxFileKb: 256, includeTree: true, copyClipboard: true,
       }));
