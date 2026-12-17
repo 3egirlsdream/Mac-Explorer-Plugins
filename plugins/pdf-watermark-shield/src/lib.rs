@@ -33,6 +33,19 @@ fn prepare(inv: &PluginInvocation) -> Result<PluginPreparation, String> {
                     ]),
                     ..Default::default()
                 },
+                PluginFormField {
+                    id: "color".into(),
+                    field_type: "segmented".into(),
+                    label: "水印颜色".into(),
+                    default: Some(json!("red")),
+                    options: Some(vec![
+                        PluginSelectOption { value: "red".into(), label: "警戒红".into(), description: None },
+                        PluginSelectOption { value: "gray".into(), label: "商务灰".into(), description: None },
+                        PluginSelectOption { value: "blue".into(), label: "科技蓝".into(), description: None },
+                        PluginSelectOption { value: "dark".into(), label: "深炭黑".into(), description: None },
+                    ]),
+                    ..Default::default()
+                },
                 PluginFormField { id: "opacity".into(), field_type: "number".into(), label: "不透明度".into(), default: Some(json!(22)), min: Some(5.0), max: Some(80.0), step: Some(1.0), suffix: Some("%".into()), ..Default::default() },
                 PluginFormField { id: "angle".into(), field_type: "number".into(), label: "倾斜角度".into(), default: Some(json!(-30)), min: Some(-60.0), max: Some(60.0), step: Some(5.0), suffix: Some("°".into()), ..Default::default() },
                 PluginFormField { id: "dpi".into(), field_type: "number".into(), label: "渲染清晰度".into(), default: Some(json!(150)), min: Some(96.0), max: Some(300.0), step: Some(24.0), suffix: Some("DPI".into()), ..Default::default() },
@@ -51,8 +64,22 @@ fn xml_escape(s: &str) -> String {
         .replace('\'', "&apos;")
 }
 
-pub fn build_watermark_svg(w: i32, h: i32, text: &str, opacity_pct: i32, angle: i32, density: &str) -> String {
-    let op = (opacity_pct as f64 / 100.0).clamp(0.05, 0.85);
+pub fn watermark_rgb_hex(color: &str) -> &'static str {
+    match color {
+        "gray" => "64748B",
+        "blue" => "2563EB",
+        "dark" => "111827",
+        _ => "DC2626",
+    }
+}
+
+pub fn watermark_argb_tint(color: &str, opacity_pct: i32) -> String {
+    let alpha = ((opacity_pct.clamp(5, 85) as f64 / 100.0) * 255.0).round() as u8;
+    format!("#{alpha:02X}{}", watermark_rgb_hex(color))
+}
+
+pub fn build_watermark_svg(w: i32, h: i32, text: &str, angle: i32, density: &str, color: &str) -> String {
+    let rgb = watermark_rgb_hex(color);
     let (step_x, step_y, font_size) = match density {
         "sparse" => ((w / 2).max(320), (h / 3).max(260), (w / 24).clamp(20, 48)),
         "dense" => ((w / 4).max(200), (h / 6).max(150), (w / 34).clamp(16, 36)),
@@ -67,7 +94,7 @@ pub fn build_watermark_svg(w: i32, h: i32, text: &str, opacity_pct: i32, angle: 
         let mut x = -w / 2 + x_offset;
         while x < w + w / 2 {
             nodes.push_str(&format!(
-                "<text x='{x}' y='{y}' font-family='PingFang SC, Helvetica Neue, sans-serif' font-size='{font_size}' font-weight='600' fill='#DC2626' fill-opacity='{op:.2}' text-anchor='middle' transform='rotate({angle} {x} {y})'>{escaped}</text>"
+                "<text x='{x}' y='{y}' font-family='PingFang SC, Helvetica Neue, sans-serif' font-size='{font_size}' font-weight='600' fill='#{rgb}' fill-opacity='1' text-anchor='middle' transform='rotate({angle} {x} {y})'>{escaped}</text>"
             ));
             x += step_x;
         }
@@ -80,9 +107,11 @@ pub fn build_watermark_svg(w: i32, h: i32, text: &str, opacity_pct: i32, angle: 
 fn execute(inv: &PluginInvocation) -> Result<PluginResult, String> {
     let text = inv.param_str("text").filter(|s| !s.trim().is_empty()).unwrap_or("仅供审核参考 · 禁止转发");
     let density = inv.param_str("density").unwrap_or("normal");
+    let color = inv.param_str("color").unwrap_or("red");
     let opacity = inv.param_i64("opacity").unwrap_or(22).clamp(5, 80) as i32;
     let angle = inv.param_i64("angle").unwrap_or(-30).clamp(-60, 60) as i32;
     let dpi = inv.param_i64("dpi").unwrap_or(150).clamp(96, 300) as i32;
+    let tint_color = watermark_argb_tint(color, opacity);
 
     let mut outputs = Vec::new();
     for (fidx, file) in inv.files.iter().enumerate() {
@@ -132,7 +161,7 @@ fn execute(inv: &PluginInvocation) -> Result<PluginResult, String> {
                 task_title: Some("PDF 防泄密水印".into()),
             });
             let info = host::image_info_typed(page_path)?;
-            let svg = build_watermark_svg(info.width, info.height, text, opacity, angle, density);
+            let svg = build_watermark_svg(info.width, info.height, text, angle, density, color);
             let out_page = format!("/work/stamped_{fidx}_{pidx:03}.jpg");
             host::canvas_render(&json!({
                 "width": info.width,
@@ -143,7 +172,7 @@ fn execute(inv: &PluginInvocation) -> Result<PluginResult, String> {
                 "output": out_page,
                 "layers": [
                     { "type": "image", "path": page_path, "x": 0, "y": 0, "width": info.width, "height": info.height, "fit": "fill" },
-                    { "type": "svg", "svgText": svg, "x": 0, "y": 0, "width": info.width, "height": info.height }
+                    { "type": "svg", "svgText": svg, "x": 0, "y": 0, "width": info.width, "height": info.height, "tintColor": tint_color }
                 ]
             }))?;
             stamped_pages.push(out_page);
@@ -190,9 +219,10 @@ mod tests {
 
     #[test]
     fn watermark_svg_escapes_and_rotates() {
-        let svg = build_watermark_svg(1200, 1600, "A & B <内部>", 25, -30, "normal");
+        let svg = build_watermark_svg(1200, 1600, "A & B <内部>", -30, "normal", "red");
         assert!(svg.contains("A &amp; B &lt;内部&gt;"));
         assert!(svg.contains("rotate(-30"));
-        assert!(svg.contains("fill-opacity='0.25'"));
+        assert_eq!(watermark_argb_tint("red", 22), "#38DC2626");
+        assert_eq!(watermark_argb_tint("gray", 10), "#1A64748B");
     }
 }
