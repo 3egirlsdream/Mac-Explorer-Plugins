@@ -24,7 +24,7 @@
     "clipboard"
   ],
   "limits": {
-    "maxMemoryMb": 128,
+    "maxMemoryMb": 256,
     "maxDataMb": 16
   },
   "commands": [

@@ -11,6 +11,6 @@ bcc51dd1b1ae5411f4bb2b174fe70f10dfcd41a8ef5379eb1d6cf9d157efd26f  pdf-watermark-
 65af1403d9b2c91bc5d6648835f8e9f58cb46d771f89cd44aa4e5861d964558c  photo-grid-contact-1.0.0.mexplug
 d00e7f3344b74601f3affcd70e86527f36b17c64918c847aee5aabe84a4ccb1d  privacy-sanitizer-1.0.0.mexplug
 0057e8ab2cb4bc77c5fa12ea345702198529762b3b2eac1497bb383126151026  quick-upload-link-1.0.0.mexplug
-2543a7d8cb4c6197f7081cc096bb9c47ed5bb456468b654a50e954735e96c0f0  repo-pack-for-ai-1.0.0.mexplug
+f85509f745b09ec338ca18effe0a7950599d3d8791e3a8dcc0479b04adbb2122  repo-pack-for-ai-1.0.0.mexplug
 b75162f28140fb10e1ef1311431c94c1fffa8802eec6920da1bdb4ace2995abb  shot-beautifier-1.0.0.mexplug
 8297f8923cda80edad12bd863907675fbb2c3d62b5e58a5434bb29889a2b4f08  video-contact-sheet-1.0.0.mexplug
