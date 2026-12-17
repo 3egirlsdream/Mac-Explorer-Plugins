@@ -1102,10 +1102,13 @@ async function runAll() {
       await sb.init();
       const inv = sb.makeInvocation('pick-assets');
       const prep = sb.invoke('prepare', inv);
-      assert(prep.panel?.leftPane?.items?.length > 0, 'Live Iconify initial search returned icons');
+      assert(prep.panel?.leftPane?.items?.length === 12, 'Live Iconify initial search returned 12 icons');
+      assert(prep.panel.leftPane.items.every(it => Boolean(it.imagePath)), 'Every initial icon card has preview imagePath');
       const firstIcon = prep.panel.leftPane.items[0].id;
       const p1 = sb.invoke('ui_action', { invocation: inv, actionId: 'load_more' });
-      assert(p1.leftPane.items.length >= prep.panel.leftPane.items.length);
+      assert(p1.leftPane.items.length > prep.panel.leftPane.items.length, `load_more increased items (${p1.leftPane.items.length} > ${prep.panel.leftPane.items.length})`);
+      assert(p1.leftPane.items.every(it => Boolean(it.imagePath)), 'Every loaded icon card after load_more has preview imagePath');
+      assert(!(p1.statusText || '').includes('失败'), `load_more returned no error: ${p1.statusText}`);
       const p2 = sb.invoke('ui_action', { invocation: inv, actionId: 'add_queue', payload: { iconId: firstIcon } });
       assert.equal(p2.rightPane.items.length, 1);
       const p3 = sb.invoke('ui_action', { invocation: inv, actionId: 'download_queue' });

@@ -5,31 +5,42 @@ use std::collections::BTreeMap;
 
 export_plugin!(handle);
 
-const PAGE_SIZE: usize = 32;
+const PAGE_SIZE: usize = 12;
+const FETCH_LIMIT: usize = 240;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct PickerState {
+    #[serde(default = "default_query")]
     query: String,
-    start: usize,
-    has_more: bool,
-    results: Vec<String>,
+    #[serde(default)]
+    all_results: Vec<String>,
+    #[serde(default)]
+    visible_count: usize,
+    #[serde(default)]
     queue: Vec<String>,
+    #[serde(default = "default_format")]
     export_format: String,
+    #[serde(default = "default_tint")]
     tint_color: String,
+    #[serde(default = "default_png_size")]
     png_size: i32,
 }
+
+fn default_query() -> String { "rocket".into() }
+fn default_format() -> String { "svg".into() }
+fn default_tint() -> String { "#111827".into() }
+fn default_png_size() -> i32 { 256 }
 
 impl Default for PickerState {
     fn default() -> Self {
         Self {
-            query: "rocket".into(),
-            start: 0,
-            has_more: false,
-            results: Vec::new(),
+            query: default_query(),
+            all_results: Vec::new(),
+            visible_count: 0,
             queue: Vec::new(),
-            export_format: "svg".into(),
-            tint_color: "#111827".into(),
-            png_size: 256,
+            export_format: default_format(),
+            tint_color: default_tint(),
+            png_size: default_png_size(),
         }
     }
 }
@@ -68,14 +79,28 @@ pub fn icon_svg_url(icon_id: &str) -> Option<(String, String, String)> {
     Some((prefix.to_string(), name.to_string(), url))
 }
 
-fn fetch_iconify_page(query: &str, start: usize) -> Result<(Vec<String>, bool), String> {
+pub fn build_search_url(query: &str) -> String {
     let q = if query.trim().is_empty() { "star" } else { query.trim() };
-    let url = format!(
-        "https://api.iconify.design/search?query={}&limit={}&start={}",
+    format!(
+        "https://api.iconify.design/search?query={}&limit={}",
         url_encode_query(q),
-        PAGE_SIZE,
-        start
-    );
+        FETCH_LIMIT
+    )
+}
+
+pub fn safe_cache_key(icon_id: &str) -> String {
+    icon_id
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .collect()
+}
+
+pub fn next_visible_count(current: usize, total: usize) -> usize {
+    (current.saturating_add(PAGE_SIZE)).min(total)
+}
+
+fn fetch_iconify_all(query: &str) -> Result<Vec<String>, String> {
+    let url = build_search_url(query);
     let resp = host::http_request(&json!({
         "url": url,
         "method": "GET",
@@ -88,24 +113,28 @@ fn fetch_iconify_page(query: &str, start: usize) -> Result<(Vec<String>, bool), 
     }
     let body = resp.get("body").and_then(|v| v.as_str()).unwrap_or("{}");
     let v: Value = serde_json::from_str(body).map_err(|e| format!("解析 Iconify 响应失败：{e}"))?;
-    let icons: Vec<String> = v
-        .get("icons")
-        .and_then(|a| a.as_array())
-        .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
-        .unwrap_or_default();
-    let has_more = icons.len() >= PAGE_SIZE;
-    Ok((icons, has_more))
+    let mut icons = Vec::new();
+    if let Some(arr) = v.get("icons").and_then(|a| a.as_array()) {
+        for x in arr {
+            if let Some(s) = x.as_str() {
+                if !icons.iter().any(|existing: &String| existing == s) {
+                    icons.push(s.to_string());
+                }
+            }
+        }
+    }
+    Ok(icons)
 }
 
 fn cache_icon_preview(icon_id: &str) -> Option<String> {
-    let safe = icon_id.replace(':', "_");
+    let safe = safe_cache_key(icon_id);
     let png_path = format!("/data/ico_{safe}.png");
-    if host::fs_stat(&png_path).map(|s| s.exists).unwrap_or(false) {
+    if host::fs_stat(&png_path).map(|s| s.exists && s.size > 0).unwrap_or(false) {
         return Some(png_path);
     }
     let (_, _, url) = icon_svg_url(icon_id)?;
     let svg_path = format!("/data/ico_{safe}.svg");
-    if !host::fs_stat(&svg_path).map(|s| s.exists).unwrap_or(false) {
+    if !host::fs_stat(&svg_path).map(|s| s.exists && s.size > 0).unwrap_or(false) {
         host::http_download(&url, &svg_path, None).ok()?;
     }
     host::canvas_render(&json!({
@@ -116,7 +145,7 @@ fn cache_icon_preview(icon_id: &str) -> Option<String> {
         "quality": 90,
         "output": png_path,
         "layers": [
-            { "type": "rect", "x": 4, "y": 4, "width": 120, "height": 120, "cornerRadius": 20, "color": "#FFFFFFFF", "strokeColor": "#FFE2E8F0", "strokeWidth": 2 },
+            { "type": "rect", "x": 4, "y": 4, "width": 120, "height": 120, "cornerRadius": 22, "color": "#FFFFFFFF", "strokeColor": "#FFE2E8F0", "strokeWidth": 2 },
             { "type": "svg", "path": svg_path, "x": 24, "y": 24, "width": 80, "height": 80, "tintColor": "#FF0F172A" }
         ]
     }))
@@ -176,12 +205,15 @@ fn download_icons(inv: &PluginInvocation, icons: &[String], state: &PickerState)
 
 fn build_panel(inv: &PluginInvocation, state: &PickerState, modal: Option<PluginFormSchema>, status: Option<String>) -> PluginPanelSchema {
     let folder_name = inv.files.first().map(|f| f.display_name()).unwrap_or_default();
+    let total = state.all_results.len();
+    let shown = state.visible_count.min(total);
+    let has_more = shown < total;
 
     let left_items: Vec<PluginPanelCard> = state
-        .results
+        .all_results
         .iter()
-        .enumerate()
-        .map(|(i, id)| {
+        .take(shown)
+        .map(|id| {
             let in_q = state.queue.contains(id);
             let (prefix, name) = id.split_once(':').unwrap_or(("icon", id));
             let mut payload = BTreeMap::new();
@@ -191,7 +223,7 @@ fn build_panel(inv: &PluginInvocation, state: &PickerState, modal: Option<Plugin
                 title: name.to_string(),
                 subtitle: Some(format!("图标集：{prefix}")),
                 badge: Some(if in_q { "已加入".into() } else { prefix.into() }),
-                image_path: if i < 12 { cache_icon_preview(id) } else { None },
+                image_path: cache_icon_preview(id),
                 primary_action: Some(PluginUiAction {
                     id: "add_queue".into(),
                     label: if in_q { "已在队列".into() } else { "加入队列".into() },
@@ -210,10 +242,10 @@ fn build_panel(inv: &PluginInvocation, state: &PickerState, modal: Option<Plugin
         })
         .collect();
 
-    let footer_action = if state.has_more {
+    let footer_action = if has_more {
         Some(PluginUiAction {
             id: "load_more".into(),
-            label: format!("加载更多（已加载 {} 项）", state.results.len()),
+            label: format!("加载更多（已显示 {shown}/{total} 项）"),
             style: "secondary".into(),
             enabled: true,
             payload: None,
@@ -262,7 +294,7 @@ fn build_panel(inv: &PluginInvocation, state: &PickerState, modal: Option<Plugin
             },
         ],
         left_pane: Some(PluginPanelPane {
-            title: format!("Iconify 图标搜索（已加载 {} 项）", state.results.len()),
+            title: format!("Iconify 图标搜索（已显示 {shown}/{total} 项）"),
             search_placeholder: Some("输入英文关键词搜索（如 folder, camera, spark, cloud）".into()),
             search_query: Some(state.query.clone()),
             search_action_id: Some("search".into()),
@@ -276,7 +308,15 @@ fn build_panel(inv: &PluginInvocation, state: &PickerState, modal: Option<Plugin
             items: right_items,
             ..Default::default()
         }),
-        status_text: status.or_else(|| Some(format!("关键词「{}」已加载 {} 个开源图标", state.query, state.results.len()))),
+        status_text: status.or_else(|| {
+            if total == 0 {
+                Some(format!("关键词「{}」暂未找到匹配图标", state.query))
+            } else if has_more {
+                Some(format!("关键词「{}」已显示 {shown}/{total} 个开源图标", state.query))
+            } else {
+                Some(format!("关键词「{}」已加载全部 {total} 个开源图标", state.query))
+            }
+        }),
         footer_hint: Some("数据来自公开免 Key 的 Iconify API，滚动左侧到底部可自动加载下一页。".into()),
         completed: false,
         result: None,
@@ -291,12 +331,11 @@ fn handle(action: &str, req_bytes: &[u8]) -> Result<Vec<u8>, String> {
             let inv: PluginInvocation = serde_json::from_slice(req_bytes).map_err(|e| e.to_string())?;
             let mut state = load_state();
             let mut status = None;
-            if state.results.is_empty() {
-                match fetch_iconify_page(&state.query, 0) {
-                    Ok((icons, has_more)) => {
-                        state.results = icons;
-                        state.has_more = has_more;
-                        state.start = state.results.len();
+            if state.all_results.is_empty() || state.visible_count == 0 {
+                match fetch_iconify_all(&state.query) {
+                    Ok(icons) => {
+                        state.visible_count = next_visible_count(0, icons.len());
+                        state.all_results = icons;
                         save_state(&state);
                     }
                     Err(e) => status = Some(format!("初始搜索失败：{e}")),
@@ -312,12 +351,10 @@ fn handle(action: &str, req_bytes: &[u8]) -> Result<Vec<u8>, String> {
             let panel = match req.action_id.as_str() {
                 "search" => {
                     state.query = req.search_query.clone().unwrap_or_default();
-                    state.start = 0;
-                    let status = match fetch_iconify_page(&state.query, 0) {
-                        Ok((icons, has_more)) => {
-                            state.results = icons;
-                            state.has_more = has_more;
-                            state.start = state.results.len();
+                    let status = match fetch_iconify_all(&state.query) {
+                        Ok(icons) => {
+                            state.visible_count = next_visible_count(0, icons.len());
+                            state.all_results = icons;
                             None
                         }
                         Err(e) => Some(e),
@@ -326,18 +363,20 @@ fn handle(action: &str, req_bytes: &[u8]) -> Result<Vec<u8>, String> {
                     build_panel(&req.invocation, &state, None, status)
                 }
                 "load_more" => {
-                    let status = match fetch_iconify_page(&state.query, state.start) {
-                        Ok((more, has_more)) => {
-                            state.has_more = has_more;
-                            for ic in more {
-                                if !state.results.contains(&ic) {
-                                    state.results.push(ic);
-                                }
+                    let status = if state.all_results.is_empty() {
+                        match fetch_iconify_all(&state.query) {
+                            Ok(icons) => {
+                                state.visible_count = next_visible_count(0, icons.len());
+                                state.all_results = icons;
+                                None
                             }
-                            state.start = state.results.len();
-                            None
+                            Err(e) => Some(e),
                         }
-                        Err(e) => Some(e),
+                    } else if state.visible_count < state.all_results.len() {
+                        state.visible_count = next_visible_count(state.visible_count, state.all_results.len());
+                        None
+                    } else {
+                        Some(format!("已加载全部 {} 个开源图标", state.all_results.len()))
                     };
                     save_state(&state);
                     build_panel(&req.invocation, &state, None, status)
@@ -411,7 +450,7 @@ fn handle(action: &str, req_bytes: &[u8]) -> Result<Vec<u8>, String> {
             let inv: PluginInvocation = serde_json::from_slice(req_bytes).map_err(|e| e.to_string())?;
             let state = load_state();
             let list = if state.queue.is_empty() {
-                state.results.iter().take(1).cloned().collect()
+                state.all_results.iter().take(1).cloned().collect()
             } else {
                 state.queue.clone()
             };
@@ -433,5 +472,11 @@ mod tests {
         assert_eq!(p, "lucide");
         assert_eq!(n, "rocket");
         assert_eq!(u, "https://api.iconify.design/lucide/rocket.svg");
+        assert!(build_search_url("rocket").contains("limit=240"));
+        assert!(!build_search_url("rocket").contains("start="));
+        assert_eq!(safe_cache_key("material-symbols:rocket/24"), "material-symbols_rocket_24");
+        assert_eq!(next_visible_count(0, 128), 12);
+        assert_eq!(next_visible_count(12, 128), 24);
+        assert_eq!(next_visible_count(120, 128), 128);
     }
 }
