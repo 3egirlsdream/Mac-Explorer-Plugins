@@ -1,3 +1,3 @@
 # Mac Explorer Plugin Artifact Checksum
-d00e7f3344b74601f3affcd70e86527f36b17c64918c847aee5aabe84a4ccb1d  privacy-sanitizer-1.0.0.mexplug
-# mexplug-pack output: /Users/jiangxinji/Documents/Mac-Explorer-Plugins/artifacts/privacy-sanitizer/privacy-sanitizer-1.0.0.mexplug (sha256: d00e7f3344b74601f3affcd70e86527f36b17c64918c847aee5aabe84a4ccb1d)
+d81f96e8e8145f6211e5fa14e68b504402ae9f5ceca1ea90d8a31212fa17f1c2  privacy-sanitizer-1.0.0.mexplug
+# mexplug-pack output: /Users/jiangxinji/Documents/Mac-Explorer-Plugins/artifacts/privacy-sanitizer/privacy-sanitizer-1.0.0.mexplug (sha256: d81f96e8e8145f6211e5fa14e68b504402ae9f5ceca1ea90d8a31212fa17f1c2)

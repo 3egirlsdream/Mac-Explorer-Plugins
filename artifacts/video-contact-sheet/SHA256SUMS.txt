@@ -1,3 +1,3 @@
 # Mac Explorer Plugin Artifact Checksum
-8297f8923cda80edad12bd863907675fbb2c3d62b5e58a5434bb29889a2b4f08  video-contact-sheet-1.0.0.mexplug
-# mexplug-pack output: /Users/jiangxinji/Documents/Mac-Explorer-Plugins/artifacts/video-contact-sheet/video-contact-sheet-1.0.0.mexplug (sha256: 8297f8923cda80edad12bd863907675fbb2c3d62b5e58a5434bb29889a2b4f08)
+c62fa8178530dbbd86a1e986be91d33cbdff88b774bd763a65d3838829b88a0b  video-contact-sheet-1.0.0.mexplug
+# mexplug-pack output: /Users/jiangxinji/Documents/Mac-Explorer-Plugins/artifacts/video-contact-sheet/video-contact-sheet-1.0.0.mexplug (sha256: c62fa8178530dbbd86a1e986be91d33cbdff88b774bd763a65d3838829b88a0b)
