@@ -18,6 +18,7 @@
 
 | 编号 | 优先级 | 类别 | 实际踩坑场景与开发者痛点 | 建议升级方案 |
 | :--- | :--- | :--- | :--- | :--- |
+| **HOST-BUG-01** | **P0（阻塞）** | 主程序 2.0.31 导入弹窗 | 在本机 `/Applications/Mac Explorer.app`（`2.0.31`）实测点击「设置 → 插件 → 导入 (.mexplug)…」选择任意合法 `.mexplug` 包时，均直接报错：`No precompiled XAML found for avares://MacExplorer/Views/Dialogs/SettingsStyles.axaml (baseUri: avares://MacExplorer/)`，导致本地插件无法导入 | 检查主程序 `Views/Dialogs/` 下插件相关弹窗（及确认/表单/结果弹窗）对 `SettingsStyles.axaml` 的引用路径，统一改为正确的 `avares://MacExplorer/Assets/SettingsStyles.axaml` 并补一条 Release/NativeAOT 导入回归测试 |
 | **NEW-01** | **P0** | 调试与自动化验证 | SDK 目前仅有打包工具 `mexplug-pack`，**缺少命令行沙盒试跑器**。在本机实测 16 款插件时，由于 macOS 辅助功能默认拦截外部脚本点击 GUI，开发者既无法做自动化回归测试，也难以在 CI 中验证真实 Host API 行为 | 在 SDK 或主程序中提供 `mexplug-run` / `MacExplorer --run-plugin <pkg.mexplug> --cmd <id> --input <path> --params <json>` 无头沙盒测试命令，并输出 JSON 结果与日志 |
 | **NEW-02** | **P1** | 画布能力 (`tools:canvas`) | 开发 `pdf-watermark-shield`（PDF 防泄密斜向水印）时，发现 `canvas.render` 的 `text`、`image`、`rect` 图层均不支持 `rotation`（旋转角度），只能手工拼接内联 `svgText` 绕路实现，且难以复用系统字体或 `fontPath` | 为 `canvas.render` 的 `text`、`image`、`rect` 图层增加 `rotation`（角度）与可选 `anchor`（旋转中心）字段 |
 | **NEW-03** | **P1** | 媒体能力 (`tools:media`) | 开发 `video-contact-sheet`（视频剧情缩略图墙）时，发现 `media.convert` 的 `VideoFramePng` 仅能抽单张封面，缺少读取视频时长/分辨率/帧率的 `media.info` 和按时间点/数量均匀抽帧接口，只能先转低帧率 GIF 再在 Wasm 内解码拼图 | 新增 `media.info`（时长、宽高、帧率、音轨信息）与 `media.extractFrames`（按 `count` 或 `timestamps[]` 批量输出 PNG 帧及时间码） |
