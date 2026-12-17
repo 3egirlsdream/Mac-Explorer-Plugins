@@ -1,23 +1,34 @@
-# Mac Explorer Plugins Suite（API v3 · Wasm）
+# Mac Explorer Plugins & Official Examples（API v3 · Wasm）
 
-基于 [Mac Explorer 官方插件开发文档](https://macexplorer.top/developers/docs.html) 与 `MacExplorer-PluginSDK-2.0.3` 开发的 16 款实用右键插件合集。所有插件编译为平台无关的 `wasm32-wasip1` 字节码，免签名公证，一次打包全架构通用（Apple Silicon & Intel Mac）。
+Mac Explorer 官方插件示例与实用插件合集，基于 [Mac Explorer 官方插件开发文档](https://macexplorer.top/developers/docs.html) 与 `MacExplorer-PluginSDK-2.1.0`（Rust Guest SDK `macexplorer_plugin_sdk` v3.3.0）构建。所有插件编译为平台无关的 `wasm32-wasip1` 字节码，免签名公证，一次打包全架构通用（Apple Silicon & Intel Mac）。
+
+> 自 SDK v2.1.0 起，官方 SDK 压缩包不再内置 `examples/` 目录，全部官方入门、A2UI 声明式界面、受控命令行（`process:exec`）及社区实战插件均统一维护在本仓库。
 
 ## 快速开始
 
 ```bash
-# 1. 下载官方 SDK v2.0.3（含 Rust Guest SDK 与 NativeAOT mexplug-pack）
+# 1. 下载官方 SDK v2.1.0（含 Rust Guest SDK v3.3.0 与 NativeAOT mexplug-pack）
 ./scripts/setup-sdk.sh
+# 本地已有压缩包时也可：./scripts/setup-sdk.sh --local /path/to/MacExplorer-PluginSDK-2.1.0.zip
 
-# 2. 运行全部纯 Rust 单元测试
+# 2. 运行全部纯 Rust 单元测试（含 mock_host 离线测试）
 cargo test --workspace
 
-# 3. 编译并打包指定插件（不传参数则打包全部 16 款）
-./scripts/build-plugin.sh privacy-sanitizer
+# 3. 编译并打包指定插件（不传参数则打包全部 19 款）
+./scripts/build-plugin.sh image-compare svn-workspace wasm-simple-plugin
 ```
 
 打包产物位于 `artifacts/<plugin-name>/<plugin-name>-<version>.mexplug`，在 Mac Explorer 中打开 **「设置 → 插件 → 导入插件 (.mexplug)…」** 即可安装使用。
 
-## 插件清单（16 款）
+## 官方入门与 A2UI 样板（3 款）
+
+| 推荐场景 | 插件目录 | 名称 | 涵盖的核心能力 |
+| :--- | :--- | :--- | :--- |
+| 入门最小模板 | [`plugins/wasm-simple-plugin`](./plugins/wasm-simple-plugin) | Wasm 工具示例 | 声明式表单、文件读写、SHA-256 摘要、文件夹 ZIP 打包、剪贴板 |
+| A2UI 交互弹窗 | [`plugins/image-compare`](./plugins/image-compare) | 图片重叠对比 | A2UI 弹窗 Surface、零延迟 `compare_canvas`（拉帘/叠图/并排/像素差值/闪烁）、缩放平移与导出 |
+| A2UI 完整工作区 + CLI | [`plugins/svn-workspace`](./plugins/svn-workspace) | SVN 版本控制 | 侧栏扩展与角标、文件列表徽标、动态右键菜单、三栏工作区、`diff_viewer`、`process:exec` 受控命令行 |
+
+## 实用插件合集（16 款）
 
 | 分类 | 插件目录 | 名称 | 核心功能 |
 | :--- | :--- | :--- | :--- |
@@ -37,6 +48,10 @@ cargo test --workspace
 | 网络与 AI | `ai-image-helper` | 图片 AI 抠图与智能命名 | Remove.bg 兼容去背景 + 视觉大模型自动起名打标 |
 | 交互式面板 | `cover-studio` | 封面排版工坊 | 双栏面板浏览封面模板、编辑标题并合成多比例封面 |
 | 交互式面板 | `folder-asset-picker` | 文件夹免费素材与图标下载器 | 双栏面板直连 Iconify 搜索矢量图标并批量下载到当前目录 |
+
+## 历史归档
+
+- [`legacy-csharp/`](./legacy-csharp)：早期 API v2 (.NET / C#) 的 `SimplePlugin` 与 `AccountPlugin` 示例，仅作历史参考。
 
 ## SDK 实战反馈
 

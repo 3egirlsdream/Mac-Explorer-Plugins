@@ -1,6 +1,9 @@
 [workspace]
 resolver = "2"
 members = [
+    "plugins/wasm-simple-plugin",
+    "plugins/image-compare",
+    "plugins/svn-workspace",
     "plugins/privacy-sanitizer",
     "plugins/local-vault-encrypt",
     "plugins/repo-pack-for-ai",

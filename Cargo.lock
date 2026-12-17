@@ -258,6 +258,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "image_compare_plugin"
+version = "1.0.0"
+dependencies = [
+ "macexplorer_plugin_sdk",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "inout"
 version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -295,7 +304,7 @@ dependencies = [
 
 [[package]]
 name = "macexplorer_plugin_sdk"
-version = "3.1.0"
+version = "3.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -487,6 +496,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
+name = "svn_workspace_plugin"
+version = "1.0.0"
+dependencies = [
+ "macexplorer_plugin_sdk",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "syn"
 version = "3.0.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -541,6 +559,15 @@ name = "wasi"
 version = "0.11.1+wasi-snapshot-preview1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ccf3ec651a847eb01de73ccad15eb7d99f80485de043efb2f370cd654f4ea44b"
+
+[[package]]
+name = "wasm_simple_plugin"
+version = "2.0.0"
+dependencies = [
+ "macexplorer_plugin_sdk",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "weezl"

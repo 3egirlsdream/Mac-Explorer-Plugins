@@ -1,0 +1,14 @@
+[package]
+name = "wasm_simple_plugin"
+version = "2.0.0"
+edition = "2021"
+license = "MIT"
+description = "Minimal Mac Explorer API v3 Wasm (WASI Preview 1) plugin example"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+macexplorer_plugin_sdk = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }

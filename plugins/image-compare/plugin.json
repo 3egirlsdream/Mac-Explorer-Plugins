@@ -1,0 +1,41 @@
+{
+  "id": "com.macexplorer.image-compare",
+  "name": "图片重叠对比",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "runtime": "wasm-wasip1",
+  "entry": "image_compare_plugin.wasm",
+  "architecture": "wasm32",
+  "icon": "compare",
+  "iconFile": "icon.png",
+  "category": "media",
+  "summary": "在独立对比弹窗中对两张图片进行透明重叠、左右拉帘、并排、像素差值高亮与快速闪烁对比，支持同步缩放平移与导出对比图。",
+  "tags": ["图片对比", "拉帘", "叠加", "A2UI"],
+  "description": "基于 Mac Explorer A2UI 声明式组件框架打造的图片对比插件：选中任意两张图片即可弹出 120Hz 本地丝滑交互对比窗口。",
+  "developer": "MacExplorer Examples",
+  "homepage": "https://macexplorer.top/developers/sdk.html",
+  "repository": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
+  "permissions": [
+    "files:read",
+    "files:write-output",
+    "tools:image",
+    "tools:canvas"
+  ],
+  "limits": {
+    "maxMemoryMb": 128,
+    "maxDataMb": 64
+  },
+  "commands": [
+    {
+      "id": "compare",
+      "title": "重叠与拉帘对比…",
+      "icon": "compare",
+      "match": {
+        "target": "files",
+        "extensions": [".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tiff", ".tif", ".heic", ".gif"],
+        "minSelection": 2,
+        "maxSelection": 2
+      }
+    }
+  ]
+}
