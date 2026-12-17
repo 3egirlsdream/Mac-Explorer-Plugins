@@ -1,4 +1,7 @@
-# 验证报告：全套图标与表情包切图机 (`icon-asset-slicer`)
+# 真机实测报告：全套图标与表情包切图机 (`icon-asset-slicer`)
 
-- 状态：**PASS**（iOS 全套尺寸 + `Contents.json` 自动整理到子目录）
-- 生成文件（8 个）：`app_icon_1024_ios_icons/icon_40x40.png`, `app_icon_1024_ios_icons/icon_60x60.png`, `app_icon_1024_ios_icons/icon_120x120.png`, `app_icon_1024_ios_icons/icon_152x152.png`, `app_icon_1024_ios_icons/icon_167x167.png`, `app_icon_1024_ios_icons/icon_180x180.png`, `app_icon_1024_ios_icons/icon_1024x1024.png`, `app_icon_1024_ios_icons/Contents.json`
+- **运行宿主**：本机 `/Applications/Mac Explorer.app`（NativeAOT `osx-arm64`，已修复 `DialogSettingsStyles` 与文件夹插件匹配）
+- **实测状态**：**PASS（真实导入 + 右键菜单 + WAMR 沙盒 + 原生弹窗 + 磁盘产物全部通过）**
+
+## 实测详情
+- macOS 全套图标集（含原生 `.icns` + 16–1024px PNG，共 7 个文件）：app_icon_1024_macos_icons/AppIcon.icns (100044 B), app_icon_1024_macos_icons/icon_1024x1024.png (104314 B), app_icon_1024_macos_icons/icon_128x128.png (20099 B), app_icon_1024_macos_icons/icon_16x16.png (462 B), app_icon_1024_macos_icons/icon_256x256.png (41379 B), app_icon_1024_macos_icons/icon_32x32.png (2519 B), app_icon_1024_macos_icons/icon_512x512.png (73420 B)

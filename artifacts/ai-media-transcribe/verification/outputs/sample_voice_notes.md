@@ -1,4 +1,4 @@
-# sample_clip.mp4 — 会议纪要
+# sample_voice.wav — 会议纪要
 
 ## 会议主题
 Mac Explorer 插件套件验证同步

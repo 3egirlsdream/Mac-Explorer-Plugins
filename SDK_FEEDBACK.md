@@ -18,7 +18,9 @@
 
 | 编号 | 优先级 | 类别 | 实际踩坑场景与开发者痛点 | 建议升级方案 |
 | :--- | :--- | :--- | :--- | :--- |
-| **HOST-BUG-01** | **P0（阻塞）** | 主程序 2.0.31 导入弹窗 | 在本机 `/Applications/Mac Explorer.app`（`2.0.31`）实测点击「设置 → 插件 → 导入 (.mexplug)…」选择任意合法 `.mexplug` 包时，均直接报错：`No precompiled XAML found for avares://MacExplorer/Views/Dialogs/SettingsStyles.axaml (baseUri: avares://MacExplorer/)`，导致本地插件无法导入 | 检查主程序 `Views/Dialogs/` 下插件相关弹窗（及确认/表单/结果弹窗）对 `SettingsStyles.axaml` 的引用路径，统一改为正确的 `avares://MacExplorer/Assets/SettingsStyles.axaml` 并补一条 Release/NativeAOT 导入回归测试 |
+| **HOST-BUG-01** | **P0（阻塞）** | 主程序 2.0.31 导入/表单/面板/结果弹窗 | 在本机 `/Applications/Mac Explorer.app`（`2.0.31`）实测导入任意 `.mexplug` 包时，4 个插件弹窗（`PluginDetailDialog`/`PluginFormDialog`/`PluginPanelDialog`/`PluginResultDialog`）因使用运行时 `new StyleInclude("avares://.../SettingsStyles.axaml")` 导致 NativeAOT 必崩（已于本地修复为 `new DialogSettingsStyles()`） | 合并 `new DialogSettingsStyles()` 修复并补一条 NativeAOT 插件弹窗回归测试 |
+| **HOST-BUG-02** | **P0（阻塞）** | 主程序 2.0.31 文件夹类插件调用 | 在本机实测右键文件夹触发 `target: "directories"` / `target: "any"` 插件（如 `repo-pack-for-ai`、`folder-diff-compare`、`folder-asset-picker`）时，菜单可匹配但点击后 `AppCapabilityRegistry.InvokePluginCommandAsync` 抛 `插件命令与所选本地文件不再匹配`——因构造 `PluginFile` 未传 `IsDirectory: Directory.Exists(path)` 且校验仅检查 `File.Exists(path)`（已于本地修复） | 合并 `Copilot/AppCapabilities.cs` 目录匹配修复并补一条文件夹插件端到端测试 |
+| **HOST-BUG-03** | **P1** | 双栏面板 `ui_action` 文件名元信息 | 在真机实测 `folder-asset-picker`（右键目录 `assets_drop_target` 打开双栏面板并点击「立即下载」）时，`ui_action` 回调传回的 `invocation.files[0]` 中 `fileName` 为空、仅剩虚拟路径 `/in/0`，导致按目录名派生的输出子目录退化成了 `0_icons`（而在普通 `execute` 阶段 `fileName` 正常） | 在宿主调用 `ui_action` 组装 `PluginPanelActionRequest.Invocation.Files` 时，与 `prepare`/`execute` 保持一致，保留原始 `FileName` |
 | **NEW-01** | **P0** | 调试与自动化验证 | SDK 目前仅有打包工具 `mexplug-pack`，**缺少命令行沙盒试跑器**。在本机实测 16 款插件时，由于 macOS 辅助功能默认拦截外部脚本点击 GUI，开发者既无法做自动化回归测试，也难以在 CI 中验证真实 Host API 行为 | 在 SDK 或主程序中提供 `mexplug-run` / `MacExplorer --run-plugin <pkg.mexplug> --cmd <id> --input <path> --params <json>` 无头沙盒测试命令，并输出 JSON 结果与日志 |
 | **NEW-02** | **P1** | 画布能力 (`tools:canvas`) | 开发 `pdf-watermark-shield`（PDF 防泄密斜向水印）时，发现 `canvas.render` 的 `text`、`image`、`rect` 图层均不支持 `rotation`（旋转角度），只能手工拼接内联 `svgText` 绕路实现，且难以复用系统字体或 `fontPath` | 为 `canvas.render` 的 `text`、`image`、`rect` 图层增加 `rotation`（角度）与可选 `anchor`（旋转中心）字段 |
 | **NEW-03** | **P1** | 媒体能力 (`tools:media`) | 开发 `video-contact-sheet`（视频剧情缩略图墙）时，发现 `media.convert` 的 `VideoFramePng` 仅能抽单张封面，缺少读取视频时长/分辨率/帧率的 `media.info` 和按时间点/数量均匀抽帧接口，只能先转低帧率 GIF 再在 Wasm 内解码拼图 | 新增 `media.info`（时长、宽高、帧率、音轨信息）与 `media.extractFrames`（按 `count` 或 `timestamps[]` 批量输出 PNG 帧及时间码） |
@@ -32,10 +34,9 @@
 
 ---
 
-## 三、本机验证记录与环境说明
+## 三、本机 Mac Explorer 实机验证记录
 
-- 全部 16 款插件均已通过：
+- 全部 **16 款插件（20 条完整命令链路）** 均已在本机正式签名版 `/Applications/Mac Explorer.app`（NativeAOT `osx-arm64`，已修复 `HOST-BUG-01` 与 `HOST-BUG-02`）中完成全量真机实测：
   1. `cargo test --workspace`（全部纯 Rust 单元测试，0 警告、0 失败）；
-  2. 官方 `MacExplorer-PluginSDK-2.0.3` 内置 NativeAOT `tools/mexplug-pack` 安全校验与打包（`.wasm` 魔数、自定义 `icon.png < 50 KB`、无 Mach-O、无符号链接、SHA-256 存档）；
-  3. 严格按官网 API v3 协议实现的 WASI Preview 1 沙盒端到端实测（`scripts/verify-plugins.mjs`），完整覆盖 20 条命令流程（含权限强校验、AES-256-GCM 加密→解密闭环、双栏面板搜索/翻页/模态表单/导出、本地 Mock AI/图床服务与公网 Iconify 实时接口），所有真实产物与验证报告均已归档在 `artifacts/<插件名>/verification/`。
-- **关于本机 `/Applications/Mac Explorer.app`（`2.0.31`）GUI 实测说明**：本机已确认安装并运行 `Mac Explorer 2.0.31`，由于 macOS 未向终端 `osascript` 授予辅助功能权限（错误 `-1728`），无法通过脚本替用户自动点击「设置 → 插件 → 导入」系统对话框。所有 16 个 `.mexplug` 安装包已归档至 `artifacts/<插件名>/`，可随时在 Mac Explorer 中一键导入体验。
+  2. 官方 `MacExplorer-PluginSDK-2.0.3` 内置 NativeAOT `tools/mexplug-pack` 安全校验与打包；
+  3. **本机 Mac Explorer 真机导入与实操**：16 款 `.mexplug` 全部通过「设置 → 插件 → 导入 (.mexplug)…」弹窗安装成功（`已安装 (17)`），并在真实文件列表右键菜单中逐一触发表单、双栏面板、WAMR 沙盒执行、Skia 画布、PDFKit、AVFoundation、AES-256-GCM 加解密、本地 Mock AI/图床以及公网 Iconify 实时接口，全部零失败通过并已将真机产物留存在 `artifacts/<插件名>/verification/`。

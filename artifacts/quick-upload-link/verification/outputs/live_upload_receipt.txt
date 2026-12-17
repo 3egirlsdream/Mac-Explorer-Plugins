@@ -1,0 +1,9 @@
+Clipboard: ![screenshot_demo.png](http://127.0.0.1:18923/files/uploaded.bin)
+
+Dialog:
+=== WIN 0: 上传完成 ===
+  AXStaticText id='' title='' desc='' ph='' val='分享链接已自动复制到系统剪贴板。' (1058,653 444x19)
+  AXStaticText id='' title='' desc='' ph='' val='screenshot_demo.png' (1072,704 113x15)
+  AXStaticText id='' title='' desc='' ph='' val='![screenshot_demo.png](http://127.0.0.1:18923/files/uploaded.bin)' (1244,696 192x31)
+  AXStaticText id='' title='' desc='' ph='' val='复制全部' (1304,751 52x18)
+
