@@ -1,0 +1,3 @@
+# Mac Explorer Plugin Artifact Checksum
+30afe93d0d8ec5af2efc5bd16a86f42dc9da49d5a82a42be8eee0c430505b33a  dev-launcher-1.1.0.mexplug
+# mexplug-pack output: /Users/jiangxinji/Documents/Mac-Explorer-Plugins/artifacts/dev-launcher/dev-launcher-1.1.0.mexplug (sha256: 30afe93d0d8ec5af2efc5bd16a86f42dc9da49d5a82a42be8eee0c430505b33a)

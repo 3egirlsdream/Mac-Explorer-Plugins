@@ -4,6 +4,7 @@ members = [
     "plugins/wasm-simple-plugin",
     "plugins/image-compare",
     "plugins/svn-workspace",
+    "plugins/dev-launcher",
     "plugins/privacy-sanitizer",
     "plugins/local-vault-encrypt",
     "plugins/repo-pack-for-ai",

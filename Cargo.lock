@@ -101,7 +101,7 @@ dependencies = [
 
 [[package]]
 name = "code_card_snap"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "macexplorer_plugin_sdk",
  "serde_json",
@@ -158,6 +158,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0369ee1ad671834580515889b80f2ea915f23b8be8d0daa4bbaf2ac5c7590835"
 dependencies = [
  "cipher",
+]
+
+[[package]]
+name = "dev_launcher_plugin"
+version = "1.1.0"
+dependencies = [
+ "macexplorer_plugin_sdk",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -304,7 +313,7 @@ dependencies = [
 
 [[package]]
 name = "macexplorer_plugin_sdk"
-version = "3.3.0"
+version = "3.5.0"
 dependencies = [
  "serde",
  "serde_json",

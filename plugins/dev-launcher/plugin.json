@@ -1,0 +1,248 @@
+{
+  "id": "com.macexplorer.dev-launcher",
+  "name": "开发项目启动器",
+  "version": "1.1.0",
+  "apiVersion": 3,
+  "runtime": "wasm-wasip1",
+  "entry": "dev_launcher_plugin.wasm",
+  "architecture": "wasm32",
+  "icon": "code",
+  "iconFile": "icon.png",
+  "category": "dev",
+  "summary": "无需打开重型 IDE，一键直接启动或重新编译启动 C#/.NET、前端、Rust、Go、Java、Python、Swift、Flutter、C/C++ 与 Docker 项目，缺底层依赖即时报错。",
+  "tags": ["启动器", "C#", "Rust", "前端", "开发工具"],
+  "description": "面向开发者的轻量级本地项目启动与构建工作区：自动识别主流语言与框架（C#/.NET、JS/TS、Rust、Go、Java/Kotlin、Python、Swift、Flutter/Dart、C/C++、Docker Compose），支持直接启动、重新编译并启动、仅构建、安装依赖与测试；启动前自动执行底层工具链与项目依赖双层体检，缺失 SDK/运行时/依赖目录时即时报错并给出修复指引。",
+  "developer": "MacExplorer Examples",
+  "homepage": "https://macexplorer.top/developers/sdk.html",
+  "repository": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
+  "changelog": "1.1.0 重大升级：接入宿主后台托管进程 API（process.spawn / stop / list / readLogs），启动后秒返回不卡界面，按钮自动切换「中断 / 停止」，支持同时启动多个不同项目与低频静默日志刷新。",
+  "paid": false,
+  "trialDays": 0,
+  "permissions": [
+    "files:read",
+    "storage",
+    "clipboard",
+    "process:exec",
+    "workspace:pick",
+    "host:navigation"
+  ],
+  "allowedCommands": [
+    "dotnet",
+    "cargo",
+    "rustc",
+    "go",
+    "npm",
+    "pnpm",
+    "yarn",
+    "npx",
+    "mvn",
+    "gradle",
+    "java",
+    "javac",
+    "uv",
+    "poetry",
+    "pytest",
+    "uvicorn",
+    "swift",
+    "flutter",
+    "dart",
+    "cmake",
+    "make",
+    "ninja",
+    "ctest",
+    "docker"
+  ],
+  "limits": {
+    "maxMemoryMb": 128,
+    "maxDataMb": 64
+  },
+  "settingsSchema": {
+    "title": "开发项目启动器配置",
+    "subtitle": "配置默认超时及非常规安装路径（如 ~/.dotnet/dotnet、Homebrew 或 nvm 路径，留空自动探测）。",
+    "sections": [
+      {
+        "title": "运行控制",
+        "fields": [
+          {
+            "id": "defaultTimeoutSeconds",
+            "type": "number",
+            "label": "默认运行超时（秒）",
+            "description": "单次编译或启动的最长等待时间（10–600 秒）",
+            "default": 120,
+            "min": 10,
+            "max": 600,
+            "step": 10,
+            "suffix": "秒"
+          }
+        ]
+      },
+      {
+        "title": "自定义工具路径（留空自动探测）",
+        "fields": [
+          {
+            "id": "dotnetPath",
+            "type": "text",
+            "label": "dotnet 路径",
+            "placeholder": "~/.dotnet/dotnet 或 /usr/local/share/dotnet/dotnet"
+          },
+          {
+            "id": "cargoPath",
+            "type": "text",
+            "label": "cargo 路径",
+            "placeholder": "~/.cargo/bin/cargo"
+          },
+          {
+            "id": "goPath",
+            "type": "text",
+            "label": "go 路径",
+            "placeholder": "/opt/homebrew/bin/go"
+          },
+          {
+            "id": "npmPath",
+            "type": "text",
+            "label": "npm 路径",
+            "placeholder": "/opt/homebrew/bin/npm"
+          },
+          {
+            "id": "javaPath",
+            "type": "text",
+            "label": "java 路径",
+            "placeholder": "/opt/homebrew/opt/openjdk/bin/java"
+          },
+          {
+            "id": "uvPath",
+            "type": "text",
+            "label": "uv 路径",
+            "placeholder": "/opt/homebrew/bin/uv"
+          },
+          {
+            "id": "flutterPath",
+            "type": "text",
+            "label": "flutter 路径",
+            "placeholder": "/opt/homebrew/bin/flutter"
+          },
+          {
+            "id": "cmakePath",
+            "type": "text",
+            "label": "cmake 路径",
+            "placeholder": "/opt/homebrew/bin/cmake"
+          },
+          {
+            "id": "dockerPath",
+            "type": "text",
+            "label": "docker 路径",
+            "placeholder": "/usr/local/bin/docker"
+          }
+        ]
+      }
+    ]
+  },
+  "contributions": {
+    "sidebarItems": [
+      {
+        "id": "dev-launcher-workspace",
+        "title": "开发启动",
+        "icon": "code",
+        "surfaceId": "workspace",
+        "badgeAction": "sidebar_badge",
+        "defaultVisible": true
+      }
+    ],
+    "contextMenus": [
+      {
+        "id": "dev-launcher-menu",
+        "title": "开发启动",
+        "icon": "code",
+        "scope": "both",
+        "requiresMarkers": [
+          "global.json",
+          "Directory.Build.props",
+          "Cargo.toml",
+          "package.json",
+          "go.mod",
+          "pom.xml",
+          "build.gradle",
+          "build.gradle.kts",
+          "pyproject.toml",
+          "Package.swift",
+          "pubspec.yaml",
+          "CMakeLists.txt",
+          "Makefile",
+          "docker-compose.yml",
+          "compose.yaml"
+        ],
+        "dynamicAction": "load_menu"
+      }
+    ]
+  },
+  "commands": [
+    {
+      "id": "quick-launch",
+      "title": "直接启动开发项目",
+      "icon": "code",
+      "match": {
+        "target": "any",
+        "extensions": [".csproj", ".fsproj", ".sln", ".slnx"],
+        "fileNames": [
+          "Cargo.toml",
+          "package.json",
+          "go.mod",
+          "pom.xml",
+          "build.gradle",
+          "build.gradle.kts",
+          "pyproject.toml",
+          "Package.swift",
+          "pubspec.yaml",
+          "CMakeLists.txt",
+          "Makefile",
+          "docker-compose.yml",
+          "docker-compose.yaml",
+          "compose.yml",
+          "compose.yaml"
+        ],
+        "minSelection": 1,
+        "maxSelection": 1
+      }
+    },
+    {
+      "id": "rebuild-launch",
+      "title": "重新编译并启动项目",
+      "icon": "convert",
+      "match": {
+        "target": "any",
+        "extensions": [".csproj", ".fsproj", ".sln", ".slnx"],
+        "fileNames": [
+          "Cargo.toml",
+          "package.json",
+          "go.mod",
+          "pom.xml",
+          "build.gradle",
+          "build.gradle.kts",
+          "pyproject.toml",
+          "Package.swift",
+          "pubspec.yaml",
+          "CMakeLists.txt",
+          "Makefile",
+          "docker-compose.yml",
+          "docker-compose.yaml",
+          "compose.yml",
+          "compose.yaml"
+        ],
+        "minSelection": 1,
+        "maxSelection": 1
+      }
+    },
+    {
+      "id": "open-in-launcher",
+      "title": "在开发启动器中打开",
+      "icon": "apps",
+      "match": {
+        "target": "directories",
+        "extensions": [],
+        "fileNames": [],
+        "minSelection": 1,
+        "maxSelection": 1
+      }
+    }
+  ]
+}
