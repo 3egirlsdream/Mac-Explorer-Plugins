@@ -1,6 +1,6 @@
 # Mac Explorer Plugins & Official Examples（API v3 · Wasm）
 
-Mac Explorer 官方插件示例与实用插件合集，基于 [MacExplorer开放平台 · 开发文档](https://macexplorer.top/developers/docs) 与 `MacExplorer-PluginSDK-2.2.0`（Rust Guest SDK `macexplorer_plugin_sdk` v3.5.0）构建。所有插件编译为平台无关的 `wasm32-wasip1` 字节码，免签名公证，一次打包全架构通用（Apple Silicon & Intel Mac）。
+Mac Explorer 官方插件示例与实用插件合集，基于 [MacExplorer开放平台 · 开发文档](https://macexplorer.top/developers/docs) 与 `MacExplorer-PluginSDK-2.3.0`（Rust Guest SDK `macexplorer_plugin_sdk` v3.6.0）构建。所有插件编译为平台无关的 `wasm32-wasip1` 字节码，免签名公证，一次打包全架构通用（macOS Apple Silicon & Intel、Windows `x64` & `arm64`）。
 
 - 官网：https://macexplorer.top/
 - 插件市场：https://macexplorer.top/developers/
@@ -14,9 +14,9 @@ Mac Explorer 官方插件示例与实用插件合集，基于 [MacExplorer开放
 ## 快速开始
 
 ```bash
-# 1. 下载官方 SDK v2.2.0（含 Rust Guest SDK v3.5.0 与 NativeAOT mexplug-pack）
+# 1. 下载官方 SDK v2.3.0（含 Rust Guest SDK v3.6.0 与 NativeAOT mexplug-pack）
 ./scripts/setup-sdk.sh
-# 本地已有压缩包时也可：./scripts/setup-sdk.sh --local /path/to/MacExplorer-PluginSDK-2.2.0.zip
+# 本地已有压缩包时也可：./scripts/setup-sdk.sh --local /path/to/MacExplorer-PluginSDK-2.3.0.zip
 
 # 2. 运行全部纯 Rust 单元测试（含 mock_host 离线测试）
 cargo test --workspace

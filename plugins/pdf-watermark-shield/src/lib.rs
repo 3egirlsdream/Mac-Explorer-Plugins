@@ -94,7 +94,7 @@ pub fn build_watermark_svg(w: i32, h: i32, text: &str, angle: i32, density: &str
         let mut x = -w / 2 + x_offset;
         while x < w + w / 2 {
             nodes.push_str(&format!(
-                "<text x='{x}' y='{y}' font-family='PingFang SC, Helvetica Neue, sans-serif' font-size='{font_size}' font-weight='600' fill='#{rgb}' fill-opacity='1' text-anchor='middle' transform='rotate({angle} {x} {y})'>{escaped}</text>"
+                "<text x='{x}' y='{y}' font-family='PingFang SC, Microsoft YaHei UI, Helvetica Neue, Segoe UI, sans-serif' font-size='{font_size}' font-weight='600' fill='#{rgb}' fill-opacity='1' text-anchor='middle' transform='rotate({angle} {x} {y})'>{escaped}</text>"
             ));
             x += step_x;
         }

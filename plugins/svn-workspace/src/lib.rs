@@ -114,12 +114,13 @@ fn load_managed_repos() -> Vec<ManagedRepo> {
     if let Ok(auth_dirs) = host::list_authorized_directories() {
         let mut changed = false;
         for dir in auth_dirs {
-            if repos.iter().any(|r| r.root == dir) {
+            let norm = normalize_host_path(&dir);
+            if repos.iter().any(|r| host_paths_equal(&r.root, &norm)) {
                 continue;
             }
-            if is_svn_working_copy(&dir) {
+            if is_svn_working_copy(&norm) {
                 repos.push(ManagedRepo {
-                    root: dir,
+                    root: norm,
                     pinned: false,
                 });
                 changed = true;
@@ -139,12 +140,12 @@ fn save_managed_repos(repos: &[ManagedRepo]) {
 }
 
 fn ensure_repo_tracked(root: &str) {
-    let norm = root.trim_end_matches('/').to_string();
+    let norm = normalize_host_path(root);
     if norm.is_empty() {
         return;
     }
     let mut repos = load_managed_repos();
-    if !repos.iter().any(|r| r.root == norm) {
+    if !repos.iter().any(|r| host_paths_equal(&r.root, &norm)) {
         repos.push(ManagedRepo {
             root: norm,
             pinned: false,
@@ -154,7 +155,7 @@ fn ensure_repo_tracked(root: &str) {
 }
 
 fn is_svn_working_copy(dir: &str) -> bool {
-    let svn_dir = format!("{}/.svn", dir.trim_end_matches('/'));
+    let svn_dir = join_host_path(dir, ".svn");
     host::fs_stat(&svn_dir)
         .map(|s| s.exists && s.is_directory)
         .unwrap_or(false)
@@ -235,7 +236,10 @@ fn decorate_directory(req: &PluginDecorateDirectoryRequest) -> PluginDecorateDir
         Err(_) => return PluginDecorateDirectoryResult::default(),
     };
 
-    let rel_dir = relative_to_root(&req.marker_root, &req.directory_path);
+    let rel_dir = req
+        .relative_directory
+        .clone()
+        .unwrap_or_else(|| relative_to_root(&req.marker_root, &req.directory_path));
     let mut badges = BTreeMap::new();
 
     for entry_name in &req.entry_names {
@@ -624,6 +628,7 @@ fn open_surface(req: &PluginSurfaceEventRequest) -> Result<PluginSurfaceSchema, 
         status_text: None,
         data_model: Some(dm),
         root: Some(build_workspace_tree()),
+        ..Default::default()
     })
 }
 
@@ -758,8 +763,9 @@ fn build_workspace_tree() -> PluginUiNode {
     let svn_missing_banner = ui::banner(
         "warning",
         "未检测到 svn 命令行工具",
-        "macOS 默认未预装 Subversion。请先执行 `brew install svn`，或点击下方按钮指定 svn 路径。",
+        "请安装 Subversion（macOS 可执行 `brew install svn`，Windows 可安装 TortoiseSVN / SlikSvn），或点击下方按钮指定 svn 路径。",
     )
+    .bind("message", PluginUiBinding::path("svnMissingMessage"))
     .margin("10,8,10,0")
     .visible(PluginUiBinding::path("svnMissing"))
     .children(vec![ui::button(
@@ -1202,16 +1208,16 @@ fn build_scan_repos_dialog() -> PluginSurfaceSchema {
 }
 
 fn build_scan_patch(parent: &str, checked_override: Option<&BTreeSet<String>>) -> BTreeMap<String, Value> {
-    let tracked: BTreeSet<String> = load_managed_repos().into_iter().map(|r| r.root).collect();
+    let tracked = load_managed_repos();
     let mut found = Vec::new();
     if !parent.trim().is_empty() {
         scan_svn_dirs(parent.trim(), 3, &mut found);
     }
     found.sort();
-    found.dedup();
+    found.dedup_by(|a, b| host_paths_equal(a, b));
     let candidates: Vec<String> = found
         .into_iter()
-        .filter(|dir| !tracked.contains(dir))
+        .filter(|dir| !tracked.iter().any(|t| host_paths_equal(&t.root, dir)))
         .collect();
 
     let checked: BTreeSet<String> = match checked_override {
@@ -1551,7 +1557,7 @@ fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSurface
             let managed = load_managed_repos();
             let repo = managed
                 .into_iter()
-                .find(|r| r.root == root)
+                .find(|r| host_paths_equal(&r.root, root))
                 .unwrap_or(ManagedRepo {
                     root: root.to_string(),
                     pinned: false,
@@ -1920,7 +1926,7 @@ fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSurface
         "repo_pin" => {
             if let Some(root) = req.payload_str("itemId") {
                 let mut repos = load_managed_repos();
-                if let Some(r) = repos.iter_mut().find(|r| r.root == root) {
+                if let Some(r) = repos.iter_mut().find(|r| host_paths_equal(&r.root, root)) {
                     r.pinned = !r.pinned;
                     save_managed_repos(&repos);
                 }
@@ -1945,7 +1951,7 @@ fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSurface
         "repo_remove" => {
             if let Some(root) = req.payload_str("itemId") {
                 let mut repos = load_managed_repos();
-                repos.retain(|r| r.root != root);
+                repos.retain(|r| !host_paths_equal(&r.root, root));
                 save_managed_repos(&repos);
                 let _ = host::revoke_authorized_directory(root);
             }
@@ -2181,7 +2187,7 @@ fn build_workspace_data(
     };
 
     let selected = preferred_root
-        .and_then(|r| snapshots.iter().find(|s| s.root == r))
+        .and_then(|r| snapshots.iter().find(|s| host_paths_equal(&s.root, r)))
         .or_else(|| filtered.first().copied())
         .or_else(|| snapshots.first());
 
@@ -2220,6 +2226,7 @@ fn build_workspace_data(
         dm.insert("selectedRepoBranch".into(), json!(""));
         dm.insert("selectedRepoRevision".into(), json!(""));
         dm.insert("svnMissing".into(), json!(svn_missing_global));
+    dm.insert("svnMissingMessage".into(), json!(svn_missing_help_text()));
         dm.insert("hasConflicts".into(), json!(false));
         dm.insert("conflictMessage".into(), json!(""));
         dm.insert("hasRepoError".into(), json!(false));
@@ -2435,20 +2442,92 @@ fn ctx_action(id: &str, label: &str) -> PluginUiAction {
     }
 }
 
+fn svn_missing_help_text() -> &'static str {
+    match current_host_platform().as_deref() {
+        Some("windows") => "未检测到 svn.exe。请安装 TortoiseSVN（勾选 command line client tools）或 SlikSvn，或点击下方按钮指定 svn.exe 完整路径。",
+        _ => "macOS 默认未预装 Subversion。请先执行 `brew install svn`，或点击下方按钮指定 svn 路径。",
+    }
+}
+
+fn current_host_platform() -> Option<String> {
+    host::path_info(".").ok().map(|i| i.platform).filter(|p| !p.is_empty())
+}
+
+fn normalize_host_path(path: &str) -> String {
+    if let Ok(info) = host::path_info(path) {
+        if !info.normalized.is_empty() {
+            return info.normalized;
+        }
+    }
+    let trimmed = path.trim();
+    if is_windows_like_path(trimmed) {
+        let s = trimmed.replace('/', "\\");
+        if s.len() == 2 && s.as_bytes()[1] == b':' {
+            return format!("{s}\\");
+        }
+        if s.len() == 3 && s.as_bytes()[1] == b':' && s.as_bytes()[2] == b'\\' {
+            return s;
+        }
+        return s.trim_end_matches('\\').to_string();
+    }
+    if trimmed == "/" {
+        "/".to_string()
+    } else {
+        trimmed.trim_end_matches('/').to_string()
+    }
+}
+
+fn join_host_path(base: &str, name: &str) -> String {
+    if let Ok(joined) = host::path_join(base, &[name]) {
+        if !joined.is_empty() {
+            return joined;
+        }
+    }
+    let b = normalize_host_path(base);
+    if is_windows_like_path(&b) {
+        if b.ends_with('\\') {
+            format!("{b}{}", name.trim_start_matches(['\\', '/']))
+        } else {
+            format!("{b}\\{}", name.trim_start_matches(['\\', '/']))
+        }
+    } else {
+        format!("{}/{}", b.trim_end_matches('/'), name.trim_start_matches('/'))
+    }
+}
+
+fn host_paths_equal(left: &str, right: &str) -> bool {
+    if let Ok(eq) = host::path_equals(left, right) {
+        return eq;
+    }
+    let l = normalize_host_path(left);
+    let r = normalize_host_path(right);
+    if is_windows_like_path(&l) || is_windows_like_path(&r) {
+        l.eq_ignore_ascii_case(&r)
+    } else {
+        l == r
+    }
+}
+
+fn is_windows_like_path(path: &str) -> bool {
+    let b = path.as_bytes();
+    (b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':') || path.starts_with("\\\\")
+}
+
 fn scan_svn_dirs(root: &str, depth: usize, out: &mut Vec<String>) {
-    if is_svn_working_copy(root) {
-        out.push(root.trim_end_matches('/').to_string());
+    let norm = normalize_host_path(root);
+    if is_svn_working_copy(&norm) {
+        out.push(norm);
         return;
     }
     if depth == 0 {
         return;
     }
-    if let Ok(entries) = host::fs_list(root) {
+    if let Ok(entries) = host::fs_list(&norm) {
         for e in entries {
             if !e.is_directory || e.name.starts_with('.') {
                 continue;
             }
-            let child = format!("{}/{}", root.trim_end_matches('/'), e.name);
+            let child = join_host_path(&norm, &e.name);
             scan_svn_dirs(&child, depth - 1, out);
         }
     }
@@ -2532,22 +2611,46 @@ fn collect_relative_targets(root: &str, dir_path: &str, files: &[PluginFile]) ->
 }
 
 fn relative_to_root(root: &str, path: &str) -> String {
-    let r = root.trim_end_matches('/');
-    let p = path.trim_end_matches('/');
-    if p == r {
+    if let Ok(res) = host::path_relative(root, path) {
+        if res.is_within_root {
+            return res.relative_path;
+        }
+        return res.relative_path;
+    }
+    let r = normalize_host_path(root).replace('\\', "/");
+    let p = normalize_host_path(path).replace('\\', "/");
+    let win = is_windows_like_path(&r) || is_windows_like_path(&p);
+    let r_cmp = r.trim_end_matches('/');
+    let p_cmp = p.trim_end_matches('/');
+    if (win && p_cmp.eq_ignore_ascii_case(r_cmp)) || (!win && p_cmp == r_cmp) {
         return String::new();
     }
-    if let Some(rest) = p.strip_prefix(&format!("{r}/")) {
+    let prefix = format!("{r_cmp}/");
+    if win {
+        if p_cmp.len() > prefix.len() && p_cmp[..prefix.len()].eq_ignore_ascii_case(&prefix) {
+            return p_cmp[prefix.len()..].to_string();
+        }
+    } else if let Some(rest) = p_cmp.strip_prefix(&prefix) {
         return rest.to_string();
     }
-    p.to_string()
+    p_cmp.to_string()
 }
 
 fn folder_name(path: &str) -> String {
-    path.trim_end_matches('/')
-        .rsplit('/')
+    if let Ok(info) = host::path_info(path) {
+        if !info.file_name.is_empty() {
+            return info.file_name;
+        }
+        if !info.normalized.is_empty() {
+            return info.normalized;
+        }
+    }
+    let norm = normalize_host_path(path);
+    norm.trim_end_matches(['/', '\\'])
+        .rsplit(['/', '\\'])
         .next()
-        .unwrap_or(path)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&norm)
         .to_string()
 }
 
@@ -2636,10 +2739,85 @@ mod tests {
                     marker_root: "/repo".into(),
                     entry_names: vec!["README.md".into(), "sub".into()],
                     culture: "zh-CN".into(),
+                    relative_directory: None,
+                    platform: None,
                 })
             },
         );
         assert_eq!(res.items["README.md"].text, "M");
         assert_eq!(res.items["sub"].text, "C");
+    }
+
+    #[test]
+    fn mock_host_handles_windows_paths_and_drive_roots() {
+        let status_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<status><target path=".">
+  <entry path="src/main.rs"><wc-status item="modified" props="none" revision="12"/></entry>
+  <entry path="sub/conflict.txt"><wc-status item="conflicted" props="none"/></entry>
+</target></status>"#;
+
+        let res = mock_host::with_mock(
+            move |op, req| match op {
+                "path.info" => {
+                    let p = req["path"].as_str().unwrap_or("");
+                    let norm = p.replace('/', "\\");
+                    let name = norm.trim_end_matches('\\').rsplit('\\').next().unwrap_or("").to_string();
+                    Ok(json!({
+                        "normalized": norm,
+                        "fileName": name,
+                        "directory": "C:\\Repo",
+                        "root": "C:\\",
+                        "isRoot": norm.eq_ignore_ascii_case("C:\\"),
+                        "isAbsolute": true,
+                        "separator": "\\",
+                        "caseInsensitive": true,
+                        "platform": "windows"
+                    }))
+                }
+                "path.relative" => {
+                    let r = req["root"].as_str().unwrap_or("").replace('\\', "/").trim_end_matches('/').to_lowercase();
+                    let p = req["path"].as_str().unwrap_or("").replace('\\', "/").trim_end_matches('/').to_string();
+                    let pl = p.to_lowercase();
+                    let prefix = format!("{r}/");
+                    if pl == r {
+                        Ok(json!({ "relativePath": "", "isWithinRoot": true }))
+                    } else if pl.starts_with(&prefix) {
+                        Ok(json!({ "relativePath": p[prefix.len()..].to_string(), "isWithinRoot": true }))
+                    } else {
+                        Ok(json!({ "relativePath": p, "isWithinRoot": false }))
+                    }
+                }
+                "path.equals" => {
+                    let l = req["left"].as_str().unwrap_or("").replace('/', "\\").trim_end_matches('\\').to_lowercase();
+                    let r = req["right"].as_str().unwrap_or("").replace('/', "\\").trim_end_matches('\\').to_lowercase();
+                    Ok(json!({ "equal": l == r }))
+                }
+                "process.exec" => Ok(json!({
+                    "notFound": false,
+                    "executable": "svn",
+                    "exitCode": 0,
+                    "stdout": status_xml,
+                    "stderr": "",
+                    "timedOut": false,
+                    "truncated": false
+                })),
+                _ => Err(format!("unexpected {op}")),
+            },
+            || {
+                assert_eq!(folder_name(r"C:\Projects\MyRepo\"), "MyRepo");
+                assert_eq!(relative_to_root(r"C:\Projects\MyRepo", r"c:\projects\myrepo\src\main.rs"), "src/main.rs");
+                assert!(host_paths_equal(r"C:\Projects\MyRepo\", r"c:/projects/myrepo"));
+                assert!(svn_missing_help_text().contains("TortoiseSVN"));
+                decorate_directory(&PluginDecorateDirectoryRequest {
+                    directory_path: r"c:\projects\myrepo\src".into(),
+                    marker_root: r"C:\Projects\MyRepo".into(),
+                    entry_names: vec!["main.rs".into()],
+                    culture: "zh-CN".into(),
+                    relative_directory: Some("src".into()),
+                    platform: Some("windows".into()),
+                })
+            },
+        );
+        assert_eq!(res.items["main.rs"].text, "M");
     }
 }

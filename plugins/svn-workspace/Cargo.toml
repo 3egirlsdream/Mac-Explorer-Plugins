@@ -1,6 +1,6 @@
 [package]
 name = "svn_workspace_plugin"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2021"
 license = "MIT"
 description = "MacExplorer A2UI showcase plugin: full SVN workspace, file badges, dynamic context menus, diff and history"

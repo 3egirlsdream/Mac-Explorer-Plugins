@@ -1,7 +1,7 @@
 {
   "id": "com.macexplorer.plugin.pdf-watermark",
   "name": "PDF 防泄密满屏水印",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "apiVersion": 3,
   "runtime": "wasm-wasip1",
   "entry": "pdf_watermark_shield.wasm",
@@ -14,7 +14,7 @@
   "description": "使用宿主原生 PDF 栅格化、Skia 矢量画布合成与 PDF 重组能力，无需上传云端即可在本地为多页 PDF 铺满斜向防盗文字水印，支持自定义文字、透明度、角度与密度。",
   "homepage": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
   "repository": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
-  "changelog": "1.0.0 首次发布，支持多页 PDF 满屏斜向防盗水印。",
+  "changelog": "1.0.1 SVG 水印字体列表补齐 Microsoft YaHei UI / Segoe UI，兼顾 macOS 与 Windows 中文渲染。",
   "developer": "MacExplorer社区",
   "paid": false,
   "trialDays": 0,

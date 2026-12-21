@@ -377,8 +377,52 @@ impl ManagedProject {
     }
 }
 
+pub fn is_windows_like_path(path: &str) -> bool {
+    let b = path.as_bytes();
+    (b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':') || path.starts_with("\\\\")
+}
+
+pub fn host_platform() -> Option<String> {
+    host::path_info(".").ok().map(|i| i.platform).filter(|p| !p.is_empty())
+}
+
+pub fn is_windows_host() -> bool {
+    matches!(host_platform().as_deref(), Some("windows"))
+}
+
+pub fn paths_equal(left: &str, right: &str) -> bool {
+    if let Ok(eq) = host::path_equals(left, right) {
+        return eq;
+    }
+    let l = normalize_path(left);
+    let r = normalize_path(right);
+    if is_windows_like_path(&l) || is_windows_like_path(&r) {
+        l.eq_ignore_ascii_case(&r)
+    } else {
+        l == r
+    }
+}
+
 pub fn normalize_path(path: &str) -> String {
     let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    if let Ok(info) = host::path_info(trimmed) {
+        if !info.normalized.is_empty() {
+            return info.normalized;
+        }
+    }
+    if is_windows_like_path(trimmed) {
+        let s = trimmed.replace('/', "\\");
+        if s.len() == 2 && s.as_bytes()[1] == b':' {
+            return format!("{s}\\");
+        }
+        if s.len() == 3 && s.as_bytes()[1] == b':' && s.as_bytes()[2] == b'\\' {
+            return s;
+        }
+        return s.trim_end_matches('\\').to_string();
+    }
     if trimmed == "/" {
         "/".to_string()
     } else {
@@ -387,19 +431,41 @@ pub fn normalize_path(path: &str) -> String {
 }
 
 pub fn folder_name(path: &str) -> String {
-    normalize_path(path)
-        .rsplit('/')
+    if let Ok(info) = host::path_info(path) {
+        if !info.file_name.is_empty() {
+            return info.file_name;
+        }
+        if !info.normalized.is_empty() {
+            return info.normalized;
+        }
+    }
+    let norm = normalize_path(path);
+    norm.trim_end_matches(['/', '\\'])
+        .rsplit(['/', '\\'])
         .next()
         .filter(|s| !s.is_empty())
-        .unwrap_or(path)
+        .unwrap_or(&norm)
         .to_string()
 }
 
 pub fn join_path(base: &str, rel: &str) -> String {
-    let b = base.trim_end_matches('/');
-    let r = rel.trim_start_matches('/').trim_end_matches('/');
+    if let Ok(joined) = host::path_join(base, &[rel]) {
+        if !joined.is_empty() {
+            return joined;
+        }
+    }
+    let b = normalize_path(base);
+    let r = rel.trim_start_matches(['/', '\\']).trim_end_matches(['/', '\\']);
     if r.is_empty() || r == "." {
-        if b.is_empty() { "/".into() } else { b.to_string() }
+        return if b.is_empty() { "/".into() } else { b };
+    }
+    if is_windows_like_path(&b) {
+        let r_win = r.replace('/', "\\");
+        if b.ends_with('\\') {
+            format!("{b}{r_win}")
+        } else {
+            format!("{b}\\{r_win}")
+        }
     } else if b.is_empty() {
         format!("/{r}")
     } else {
@@ -408,42 +474,66 @@ pub fn join_path(base: &str, rel: &str) -> String {
 }
 
 pub fn relative_subpath(root: &str, dir: &str) -> String {
-    let r = normalize_path(root);
-    let d = normalize_path(dir);
-    if d == r {
+    if let Ok(res) = host::path_relative(root, dir) {
+        if res.is_within_root {
+            return if res.relative_path.is_empty() {
+                ".".to_string()
+            } else {
+                res.relative_path
+            };
+        }
+        return res.relative_path;
+    }
+    let r = normalize_path(root).replace('\\', "/");
+    let d = normalize_path(dir).replace('\\', "/");
+    let win = is_windows_like_path(&r) || is_windows_like_path(&d);
+    if (win && d.eq_ignore_ascii_case(&r)) || (!win && d == r) {
         return ".".to_string();
     }
-    if let Some(rest) = d.strip_prefix(&format!("{r}/")) {
+    let prefix = format!("{}/", r.trim_end_matches('/'));
+    if win {
+        if d.len() > prefix.len() && d[..prefix.len()].eq_ignore_ascii_case(&prefix) {
+            return d[prefix.len()..].to_string();
+        }
+    } else if let Some(rest) = d.strip_prefix(&prefix) {
         return rest.to_string();
     }
     d
 }
 
-/// Safely infers `/Users/<name>` on macOS from authorized project paths (no shell needed).
+/// Safely infers user home (`/Users/<name>` or `C:\Users\<name>`) from authorized project paths.
 pub fn infer_user_home(hint_path: Option<&str>) -> Option<String> {
-    if let Some(p) = hint_path.and_then(extract_macos_home) {
+    if let Some(p) = hint_path.and_then(extract_user_home) {
         return Some(p);
     }
     if let Ok(dirs) = host::list_authorized_directories() {
         for d in dirs {
-            if let Some(h) = extract_macos_home(&d) {
+            if let Some(h) = extract_user_home(&d) {
                 return Some(h);
             }
         }
     }
     for p in load_managed_projects_raw() {
-        if let Some(h) = extract_macos_home(&p.root) {
+        if let Some(h) = extract_user_home(&p.root) {
             return Some(h);
         }
     }
     None
 }
 
-fn extract_macos_home(path: &str) -> Option<String> {
+fn extract_user_home(path: &str) -> Option<String> {
     let norm = normalize_path(path);
-    let rest = norm.strip_prefix("/Users/")?;
-    let user = rest.split('/').next().filter(|s| !s.is_empty())?;
-    Some(format!("/Users/{user}"))
+    if let Some(rest) = norm.strip_prefix("/Users/") {
+        let user = rest.split('/').next().filter(|s| !s.is_empty())?;
+        return Some(format!("/Users/{user}"));
+    }
+    let lower = norm.to_ascii_lowercase();
+    if norm.len() >= 10 && norm.as_bytes()[1] == b':' && lower[2..].starts_with("\\users\\") {
+        let rest = &norm[9..];
+        let user = rest.split('\\').next().filter(|s| !s.is_empty())?;
+        return Some(format!("{}{}", &norm[..9], user));
+    }
+    None
 }
 
 pub fn load_default_timeout() -> i32 {
@@ -470,7 +560,7 @@ pub fn load_managed_projects() -> Vec<ManagedProject> {
         let mut changed = false;
         for dir in auth_dirs {
             let norm = normalize_path(&dir);
-            if norm.is_empty() || projects.iter().any(|p| p.root == norm) {
+            if norm.is_empty() || projects.iter().any(|p| paths_equal(&p.root, &norm)) {
                 continue;
             }
             if crate::detector::is_likely_dev_project(&norm) {
@@ -495,7 +585,7 @@ pub fn save_managed_projects(projects: &[ManagedProject]) {
 pub fn ensure_project_tracked(root: &str) -> ManagedProject {
     let norm = normalize_path(root);
     let mut projects = load_managed_projects();
-    if let Some(existing) = projects.iter().find(|p| p.root == norm) {
+    if let Some(existing) = projects.iter().find(|p| paths_equal(&p.root, &norm)) {
         return existing.clone();
     }
     let item = ManagedProject::new(norm);
@@ -510,7 +600,7 @@ where
 {
     let norm = normalize_path(root);
     let mut projects = load_managed_projects();
-    if let Some(item) = projects.iter_mut().find(|p| p.root == norm) {
+    if let Some(item) = projects.iter_mut().find(|p| paths_equal(&p.root, &norm)) {
         mutator(item);
     } else {
         let mut item = ManagedProject::new(norm);

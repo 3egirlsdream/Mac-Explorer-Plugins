@@ -3,7 +3,7 @@ use crate::detector::{
 };
 use crate::models::{
     append_run_history, ensure_project_tracked, folder_name, load_default_timeout,
-    load_managed_projects, load_run_history, relative_subpath, save_managed_projects,
+    load_managed_projects, load_run_history, paths_equal, relative_subpath, save_managed_projects,
     update_managed_project, DependencyItem, Ecosystem, ManagedProject, ProjectProfile,
     RunHistoryEntry, RunMode, RunOutcome,
 };
@@ -459,7 +459,7 @@ pub fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSur
                 return Ok(PluginSurfaceUpdate::default());
             };
             let projects = load_managed_projects();
-            let current = projects.iter().find(|p| p.root == *root);
+            let current = projects.iter().find(|p| paths_equal(&p.root, root));
             let profile = detect_project(
                 root,
                 current.and_then(|p| p.preferred_ecosystem.as_deref()),
@@ -646,7 +646,7 @@ pub fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSur
                 .and_then(|r| {
                     load_managed_projects()
                         .into_iter()
-                        .find(|p| p.root == r)
+                        .find(|p| paths_equal(&p.root, r))
                         .and_then(|p| p.last_output)
                 })
                 .unwrap_or_default();
@@ -1094,7 +1094,7 @@ fn build_workspace_data(
         .into_iter()
         .map(|m| {
             let prof = match cached_profile {
-                Some(p) if p.root == m.root => p.clone(),
+                Some(p) if paths_equal(&p.root, &m.root) => p.clone(),
                 _ => detect_project(&m.root, m.preferred_ecosystem.as_deref(), false),
             };
             (m, prof)
@@ -1185,18 +1185,18 @@ fn build_workspace_data(
     };
 
     let selected_idx = preferred_root
-        .and_then(|r| project_profiles.iter().position(|(m, _)| m.root == r))
+        .and_then(|r| project_profiles.iter().position(|(m, _)| paths_equal(&m.root, r)))
         .or_else(|| {
             filtered
                 .first()
-                .and_then(|(fm, _)| project_profiles.iter().position(|(m, _)| m.root == fm.root))
+                .and_then(|(fm, _)| project_profiles.iter().position(|(m, _)| paths_equal(&m.root, &fm.root)))
         })
         .or_else(|| if project_profiles.is_empty() { None } else { Some(0) });
 
     if let Some(idx) = selected_idx {
         let should_probe = probe_selected_cli
             && cached_profile
-                .map(|cp| cp.root != project_profiles[idx].0.root)
+                .map(|cp| !paths_equal(&cp.root, &project_profiles[idx].0.root))
                 .unwrap_or(true);
         if should_probe {
             let root = project_profiles[idx].0.root.clone();

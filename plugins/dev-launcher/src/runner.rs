@@ -1,5 +1,6 @@
 use crate::models::{
-    infer_user_home, split_extra_args, Ecosystem, ProjectProfile, RunMode, RunOutcome,
+    infer_user_home, is_windows_host, join_path, paths_equal, relative_subpath, split_extra_args,
+    Ecosystem, ProjectProfile, RunMode, RunOutcome,
 };
 use crate::preflight::{check_dependencies, diagnose_failure, first_blocking_missing};
 use macexplorer_plugin_sdk::{
@@ -18,6 +19,7 @@ pub struct CommandSpec {
 
 impl CommandSpec {
     pub fn display_command(&self) -> String {
+        let windows = is_windows_host();
         let mut parts = Vec::with_capacity(self.args.len() + 1);
         parts.push(self.executable.clone());
         for arg in &self.args {
@@ -26,8 +28,13 @@ impl CommandSpec {
                     .chars()
                     .any(|c| c.is_whitespace() || matches!(c, '"' | '\'' | '$' | '&' | ';' | '|'))
             {
-                let escaped = arg.replace('\'', "'\\''");
-                parts.push(format!("'{escaped}'"));
+                if windows {
+                    let escaped = arg.replace('"', "\\\"");
+                    parts.push(format!("\"{escaped}\""));
+                } else {
+                    let escaped = arg.replace('\'', "'\\''");
+                    parts.push(format!("'{escaped}'"));
+                }
             } else {
                 parts.push(arg.clone());
             }
@@ -209,6 +216,11 @@ pub fn exec_tool_probe(
         return Ok(first);
     }
 
+    // Only auto-probe Homebrew/macOS locations on non-Windows hosts
+    if is_windows_host() {
+        return Ok(first);
+    }
+
     let home = infer_user_home(cwd);
     let candidates = macos_candidate_paths(executable, home.as_deref());
     let storage_key = format!("settings:{key}");
@@ -272,14 +284,18 @@ pub fn find_running_job_for_project<'a>(
     jobs: &'a [ManagedProcessInfo],
     project_root: &str,
 ) -> Option<&'a ManagedProcessInfo> {
-    let norm = crate::models::normalize_path(project_root);
-    let prefix = format!("{norm}/");
     jobs.iter().find(|j| {
         if !j.running {
             return false;
         }
-        let jc = crate::models::normalize_path(&j.cwd);
-        jc == norm || jc.starts_with(&prefix)
+        if paths_equal(&j.cwd, project_root) {
+            return true;
+        }
+        if let Ok(rel) = host::path_relative(project_root, &j.cwd) {
+            return rel.is_within_root;
+        }
+        let rel = relative_subpath(project_root, &j.cwd);
+        rel == "." || (!rel.is_empty() && !rel.starts_with('/') && !crate::models::is_windows_like_path(&rel))
     })
 }
 
@@ -418,7 +434,7 @@ pub fn plan_execution_steps(
                 )],
                 RunMode::RebuildAndRun => {
                     let mut steps = Vec::new();
-                    let has_nm = host::fs_stat(&format!("{work_dir}/node_modules"))
+                    let has_nm = host::fs_stat(&join_path(&work_dir, "node_modules"))
                         .map(|s| s.exists && s.is_directory)
                         .unwrap_or(false);
                     if !has_nm || clean_before_build {
@@ -841,7 +857,7 @@ pub fn plan_execution_steps(
         Ecosystem::Cpp => {
             let pm = profile.package_manager.as_deref().unwrap_or("cmake");
             if pm == "cmake" {
-                let build_dir_exists = host::fs_stat(&format!("{work_dir}/build"))
+                let build_dir_exists = host::fs_stat(&join_path(&work_dir, "build"))
                     .map(|s| s.exists && s.is_directory)
                     .unwrap_or(false);
                 let configure_spec = || {

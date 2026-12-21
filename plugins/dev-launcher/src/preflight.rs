@@ -1,5 +1,6 @@
 use crate::models::{
-    DependencyItem, DependencyStatus, DiagnosticHint, Ecosystem, ProjectProfile, RunMode,
+    is_windows_host, join_path, paths_equal, DependencyItem, DependencyStatus, DiagnosticHint,
+    Ecosystem, ProjectProfile, RunMode,
 };
 use crate::runner::{exec_tool_probe, setting_key_for_tool};
 use macexplorer_plugin_sdk::{host, ProcessExecResult};
@@ -136,18 +137,14 @@ pub fn check_dependencies_with_cache(
                     Some("goPath"),
                     &["version"],
                     cwd,
-                    "brew install go",
+                    default_install_hint("go").unwrap_or("go"),
                     true,
                 )
             }));
         }
         Ecosystem::Java => {
             let pm = profile.package_manager.as_deref().unwrap_or("mvn");
-            let install = if pm == "gradle" {
-                "brew install gradle"
-            } else {
-                "brew install maven"
-            };
+            let install = default_install_hint(pm).unwrap_or(pm);
             items.push(cached_probe(pm, force_refresh, || {
                 probe_simple_tool(
                     pm,
@@ -170,7 +167,7 @@ pub fn check_dependencies_with_cache(
                     Some("javaPath"),
                     &["-version"],
                     cwd,
-                    "brew install openjdk",
+                    default_install_hint("java").unwrap_or("openjdk"),
                     true,
                 )
             }));
@@ -181,7 +178,7 @@ pub fn check_dependencies_with_cache(
                     setting_key_for_tool("javac").as_deref(),
                     &["-version"],
                     cwd,
-                    "brew install openjdk",
+                    default_install_hint("javac").unwrap_or("openjdk"),
                     true,
                 )
             }));
@@ -196,7 +193,7 @@ pub fn check_dependencies_with_cache(
                         setting_key_for_tool("poetry").as_deref(),
                         &["--version"],
                         cwd,
-                        "brew install poetry",
+                        default_install_hint("poetry").unwrap_or("poetry"),
                         true,
                     )
                 } else {
@@ -206,7 +203,7 @@ pub fn check_dependencies_with_cache(
                         Some("uvPath"),
                         &["--version"],
                         cwd,
-                        "brew install uv",
+                        default_install_hint("uv").unwrap_or("uv"),
                         true,
                     )
                 }
@@ -231,7 +228,7 @@ pub fn check_dependencies_with_cache(
                 }));
             }
             if mode == RunMode::DirectRun || ui_inspection {
-                let venv_exists = host::fs_stat(&format!("{work_dir}/.venv"))
+                let venv_exists = host::fs_stat(&join_path(&work_dir, ".venv"))
                     .map(|s| s.exists && s.is_directory)
                     .unwrap_or(false);
                 items.push(DependencyItem {
@@ -266,7 +263,7 @@ pub fn check_dependencies_with_cache(
                     setting_key_for_tool("swift").as_deref(),
                     &["--version"],
                     cwd,
-                    "xcode-select --install",
+                    default_install_hint("swift").unwrap_or("swift"),
                     true,
                 )
             }));
@@ -279,7 +276,7 @@ pub fn check_dependencies_with_cache(
                     Some("flutterPath"),
                     &["--version"],
                     cwd,
-                    "brew install --cask flutter",
+                    default_install_hint("flutter").unwrap_or("flutter"),
                     true,
                 )
             }));
@@ -295,7 +292,7 @@ pub fn check_dependencies_with_cache(
                     setting_key_for_tool("dart").as_deref(),
                     &["--version"],
                     cwd,
-                    "brew install dart-sdk",
+                    default_install_hint("dart").unwrap_or("dart"),
                     true,
                 )
             }));
@@ -313,7 +310,7 @@ pub fn check_dependencies_with_cache(
                         Some("cmakePath"),
                         &["--version"],
                         cwd,
-                        "brew install cmake",
+                        default_install_hint("cmake").unwrap_or("cmake"),
                         true,
                     )
                 }));
@@ -324,7 +321,7 @@ pub fn check_dependencies_with_cache(
                         setting_key_for_tool("ninja").as_deref(),
                         &["--version"],
                         cwd,
-                        "brew install ninja",
+                        default_install_hint("ninja").unwrap_or("ninja"),
                         false,
                     )
                 });
@@ -338,7 +335,7 @@ pub fn check_dependencies_with_cache(
                             setting_key_for_tool("make").as_deref(),
                             &["--version"],
                             cwd,
-                            "xcode-select --install",
+                            default_install_hint("make").unwrap_or("make"),
                             true,
                         )
                     }));
@@ -351,7 +348,7 @@ pub fn check_dependencies_with_cache(
                             setting_key_for_tool("ctest").as_deref(),
                             &["--version"],
                             cwd,
-                            "brew install cmake",
+                            default_install_hint("ctest").unwrap_or("cmake"),
                             true,
                         )
                     }));
@@ -364,7 +361,7 @@ pub fn check_dependencies_with_cache(
                         setting_key_for_tool("make").as_deref(),
                         &["--version"],
                         cwd,
-                        "xcode-select --install",
+                        default_install_hint("make").unwrap_or("make"),
                         true,
                     )
                 }));
@@ -378,7 +375,7 @@ pub fn check_dependencies_with_cache(
                     Some("dockerPath"),
                     &["--version"],
                     cwd,
-                    "brew install --cask docker",
+                    default_install_hint("docker").unwrap_or("docker"),
                     true,
                 )
             });
@@ -440,7 +437,7 @@ fn probe_dotnet_sdk(cwd: Option<&str>) -> DependencyItem {
                     setting_key: Some("dotnetPath".into()),
                     status: DependencyStatus::Missing,
                     detail: format!("已找到 dotnet{suffix}，但本机未安装任何 .NET SDK（仅安装了 Runtime）"),
-                    install_hint: Some("brew install --cask dotnet-sdk".into()),
+                    install_hint: default_install_hint("dotnet").map(|s| s.to_string()),
                     blocking: true,
                 }
             } else {
@@ -462,8 +459,12 @@ fn probe_dotnet_sdk(cwd: Option<&str>) -> DependencyItem {
             required_tool: "dotnet".into(),
             setting_key: Some("dotnetPath".into()),
             status: DependencyStatus::Missing,
-            detail: "未找到 dotnet 命令（已自动探测 ~/.dotnet/dotnet 与 /usr/local/share/dotnet/dotnet）。请点击「配置工具路径」指定完整路径。".into(),
-            install_hint: Some("brew install --cask dotnet-sdk".into()),
+            detail: if is_windows_host() {
+                "未找到 dotnet 命令（已自动探测 PATH 与 %ProgramFiles%\\dotnet）。请点击「配置工具路径」指定 dotnet.exe 完整路径。".into()
+            } else {
+                "未找到 dotnet 命令（已自动探测 ~/.dotnet/dotnet 与 /usr/local/share/dotnet/dotnet）。请点击「配置工具路径」指定完整路径。".into()
+            },
+            install_hint: default_install_hint("dotnet").map(|s| s.to_string()),
             blocking: true,
         },
         Ok(res) => DependencyItem {
@@ -474,7 +475,7 @@ fn probe_dotnet_sdk(cwd: Option<&str>) -> DependencyItem {
             status: DependencyStatus::Missing,
             detail: first_non_empty_line(&res.stderr)
                 .unwrap_or_else(|| format!("dotnet 检测异常（退出码 {}）", res.exit_code)),
-            install_hint: Some("brew install --cask dotnet-sdk".into()),
+            install_hint: default_install_hint("dotnet").map(|s| s.to_string()),
             blocking: true,
         },
         Err(err) => DependencyItem {
@@ -484,7 +485,7 @@ fn probe_dotnet_sdk(cwd: Option<&str>) -> DependencyItem {
             setting_key: Some("dotnetPath".into()),
             status: DependencyStatus::Missing,
             detail: err,
-            install_hint: Some("brew install --cask dotnet-sdk".into()),
+            install_hint: default_install_hint("dotnet").map(|s| s.to_string()),
             blocking: true,
         },
     }
@@ -496,10 +497,10 @@ fn check_dotnet_build_artifacts(work_dir: &str, build_config: &str) -> Dependenc
     } else {
         "Debug"
     };
-    let assets_exists = host::fs_stat(&format!("{work_dir}/obj/project.assets.json"))
+    let assets_exists = host::fs_stat(&join_path(work_dir, "obj/project.assets.json"))
         .map(|s| s.exists)
         .unwrap_or(false);
-    let bin_cfg_exists = host::fs_stat(&format!("{work_dir}/bin/{cfg}"))
+    let bin_cfg_exists = host::fs_stat(&join_path(work_dir, &format!("bin/{cfg}")))
         .map(|s| s.exists && s.is_directory)
         .unwrap_or(false);
 
@@ -531,11 +532,7 @@ fn check_dotnet_build_artifacts(work_dir: &str, build_config: &str) -> Dependenc
 }
 
 fn probe_js_pm(pm: &str, setting_key: Option<&str>, cwd: Option<&str>) -> DependencyItem {
-    let install = match pm {
-        "pnpm" => "brew install pnpm",
-        "yarn" => "brew install yarn",
-        _ => "brew install node",
-    };
+    let install = default_install_hint(pm).unwrap_or(pm);
     let mut item = probe_simple_tool(
         pm,
         &format!("{pm} 包管理器"),
@@ -549,17 +546,17 @@ fn probe_js_pm(pm: &str, setting_key: Option<&str>, cwd: Option<&str>) -> Depend
         && item.detail.to_ascii_lowercase().contains("env: node")
     {
         item.detail = "已找到包管理器脚本，但底层缺少 Node.js 运行时 (node 不在 PATH 中)。".into();
-        item.install_hint = Some("brew install node".into());
+        item.install_hint = default_install_hint("npm").map(|s| s.to_string());
     }
     item
 }
 
 fn check_node_modules(work_dir: &str, root: &str, pm: &str) -> DependencyItem {
-    let exists = host::fs_stat(&format!("{work_dir}/node_modules"))
+    let exists = host::fs_stat(&join_path(work_dir, "node_modules"))
         .map(|s| s.exists && s.is_directory)
         .unwrap_or(false)
-        || (work_dir != root
-            && host::fs_stat(&format!("{root}/node_modules"))
+        || (!paths_equal(work_dir, root)
+            && host::fs_stat(&join_path(root, "node_modules"))
                 .map(|s| s.exists && s.is_directory)
                 .unwrap_or(false));
     if exists {
@@ -588,7 +585,7 @@ fn check_node_modules(work_dir: &str, root: &str, pm: &str) -> DependencyItem {
 }
 
 fn check_dart_tool_config(work_dir: &str, install_cmd: &str) -> DependencyItem {
-    let exists = host::fs_stat(&format!("{work_dir}/.dart_tool/package_config.json"))
+    let exists = host::fs_stat(&join_path(work_dir, ".dart_tool/package_config.json"))
         .map(|s| s.exists)
         .unwrap_or(false);
     if exists {
@@ -646,7 +643,7 @@ fn probe_docker_daemon(cwd: Option<&str>) -> DependencyItem {
             detail: first_non_empty_line(&res.stderr)
                 .map(|s| format!("Docker Desktop / Daemon 未启动：{s}"))
                 .unwrap_or_else(|| "Docker Desktop / Daemon 未启动，请先打开 Docker Desktop。".into()),
-            install_hint: Some("open -a Docker".into()),
+            install_hint: Some(docker_start_hint().into()),
             blocking: true,
         },
         Err(err) => DependencyItem {
@@ -656,7 +653,7 @@ fn probe_docker_daemon(cwd: Option<&str>) -> DependencyItem {
             setting_key: Some("dockerPath".into()),
             status: DependencyStatus::Missing,
             detail: err,
-            install_hint: Some("open -a Docker".into()),
+            install_hint: Some(docker_start_hint().into()),
             blocking: true,
         },
     }
@@ -771,7 +768,7 @@ pub fn diagnose_failure(
             summary: "当前安装的 .NET SDK 不支持项目目标框架".into(),
             reason: extract_key_error_line(&combined)
                 .unwrap_or_else(|| "项目目标框架版本高于本机当前 dotnet SDK 版本。".into()),
-            fix_command: Some("brew install --cask dotnet-sdk".into()),
+            fix_command: default_install_hint("dotnet").map(|s| s.to_string()),
             suggest_settings: true,
             suggest_rebuild: false,
             suggest_install_deps: false,
@@ -846,7 +843,7 @@ pub fn diagnose_failure(
             title: "缺少底层 Node.js 运行时".into(),
             summary: "包管理器找不到 node 可执行文件".into(),
             reason: "请安装 Node.js 或在插件设置中指定正确路径。".into(),
-            fix_command: Some("brew install node".into()),
+            fix_command: default_install_hint("npm").map(|s| s.to_string()),
             suggest_settings: true,
             suggest_rebuild: false,
             suggest_install_deps: false,
@@ -890,7 +887,7 @@ pub fn diagnose_failure(
             summary: "缺少可用的 Java 开发工具包".into(),
             reason: extract_key_error_line(&combined)
                 .unwrap_or_else(|| "系统未检测到有效的 JDK，请安装 OpenJDK 并配置 JAVA_HOME。".into()),
-            fix_command: Some("brew install openjdk".into()),
+            fix_command: default_install_hint("java").map(|s| s.to_string()),
             suggest_settings: true,
             suggest_rebuild: false,
             suggest_install_deps: false,
@@ -903,7 +900,7 @@ pub fn diagnose_failure(
             title: "Docker 服务未启动".into(),
             summary: "无法连接到 Docker Daemon".into(),
             reason: "Docker CLI 已安装，但后台服务尚未启动。请先打开 Docker Desktop 后重试。".into(),
-            fix_command: Some("open -a Docker".into()),
+            fix_command: Some(docker_start_hint().into()),
             suggest_settings: false,
             suggest_rebuild: false,
             suggest_install_deps: false,
@@ -939,7 +936,40 @@ pub fn diagnose_failure(
     }
 }
 
+fn docker_start_hint() -> &'static str {
+    if is_windows_host() {
+        "Start-Process 'Docker Desktop'"
+    } else {
+        "open -a Docker"
+    }
+}
+
 pub fn default_install_hint(executable: &str) -> Option<&'static str> {
+    if is_windows_host() {
+        return match executable {
+            "dotnet" => Some("winget install Microsoft.DotNet.SDK.10"),
+            "cargo" | "rustc" => Some("winget install Rustlang.Rustup"),
+            "go" => Some("winget install GoLang.Go"),
+            "npm" | "npx" => Some("winget install OpenJS.NodeJS.LTS"),
+            "pnpm" => Some("winget install pnpm.pnpm"),
+            "yarn" => Some("npm install -g yarn"),
+            "mvn" => Some("winget install Apache.Maven"),
+            "gradle" => Some("winget install Gradle.Gradle"),
+            "java" | "javac" => Some("winget install EclipseAdoptium.Temurin.21.JDK"),
+            "uv" => Some("winget install astral-sh.uv"),
+            "poetry" => Some("winget install Python.Poetry"),
+            "pytest" => Some("uv tool install pytest"),
+            "uvicorn" => Some("uv tool install uvicorn"),
+            "swift" => Some("winget install Swift.Toolchain"),
+            "flutter" => Some("winget install Google.Flutter"),
+            "dart" => Some("winget install Google.DartSDK"),
+            "cmake" | "ctest" => Some("winget install Kitware.CMake"),
+            "ninja" => Some("winget install Ninja-build.Ninja"),
+            "make" => Some("winget install GnuWin32.Make"),
+            "docker" => Some("winget install Docker.DockerDesktop"),
+            _ => None,
+        };
+    }
     match executable {
         "dotnet" => Some("brew install --cask dotnet-sdk"),
         "cargo" | "rustc" => Some("curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh"),

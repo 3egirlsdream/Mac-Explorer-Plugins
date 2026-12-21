@@ -86,7 +86,14 @@ fn is_keyword(w: &str) -> bool {
     )
 }
 
-const CODE_FONT_FAMILY: &str = "Menlo";
+const DEFAULT_CODE_FONT_FAMILY: &str = "Menlo";
+
+fn resolve_code_font_family() -> &'static str {
+    match host::path_info(".").map(|info| info.platform).ok().as_deref() {
+        Some("windows") => "Consolas",
+        _ => DEFAULT_CODE_FONT_FAMILY,
+    }
+}
 
 fn push_span(
     out: &mut Vec<Value>,
@@ -94,6 +101,7 @@ fn push_span(
     color: &str,
     italic: bool,
     font_weight: Option<&str>,
+    code_font: &str,
 ) {
     if text.is_empty() {
         return;
@@ -111,7 +119,7 @@ fn push_span(
         }
         let mut span = json!({ "text": run, "color": color });
         if is_ascii {
-            span["fontFamily"] = json!(CODE_FONT_FAMILY);
+            span["fontFamily"] = json!(code_font);
         }
         if italic {
             span["italic"] = json!(true);
@@ -136,11 +144,15 @@ fn estimate_line_width(line: &str, font_size: f64) -> f64 {
 }
 
 pub fn tokenize_line(line: &str, theme: &str) -> Vec<Value> {
+    tokenize_line_with_font(line, theme, DEFAULT_CODE_FONT_FAMILY)
+}
+
+pub fn tokenize_line_with_font(line: &str, theme: &str, code_font: &str) -> Vec<Value> {
     let p = palette(theme);
     let trimmed = line.trim_start();
     if trimmed.starts_with("//") || trimmed.starts_with('#') || trimmed.starts_with("--") {
         let mut spans = Vec::new();
-        push_span(&mut spans, line, p.comment, true, None);
+        push_span(&mut spans, line, p.comment, true, None, code_font);
         return spans;
     }
     let mut spans = Vec::new();
@@ -151,7 +163,7 @@ pub fn tokenize_line(line: &str, theme: &str) -> Vec<Value> {
     let flush_plain = |buf: &mut String, out: &mut Vec<Value>, color: &str| {
         if !buf.is_empty() {
             let text = std::mem::take(buf);
-            push_span(out, &text, color, false, None);
+            push_span(out, &text, color, false, None, code_font);
         }
     };
 
@@ -174,13 +186,13 @@ pub fn tokenize_line(line: &str, theme: &str) -> Vec<Value> {
                 }
                 i += 1;
             }
-            push_span(&mut spans, &s, p.string, false, None);
+            push_span(&mut spans, &s, p.string, false, None, code_font);
             continue;
         }
         if ch == '/' && i + 1 < chars.len() && chars[i + 1] == '/' {
             flush_plain(&mut plain, &mut spans, p.fg);
             let rest: String = chars[i..].iter().collect();
-            push_span(&mut spans, &rest, p.comment, true, None);
+            push_span(&mut spans, &rest, p.comment, true, None, code_font);
             break;
         }
         if ch.is_ascii_alphabetic() || ch == '_' {
@@ -191,7 +203,7 @@ pub fn tokenize_line(line: &str, theme: &str) -> Vec<Value> {
             let word: String = chars[start..i].iter().collect();
             if is_keyword(&word) {
                 flush_plain(&mut plain, &mut spans, p.fg);
-                push_span(&mut spans, &word, p.keyword, false, Some("semibold"));
+                push_span(&mut spans, &word, p.keyword, false, Some("semibold"), code_font);
             } else {
                 plain.push_str(&word);
             }
@@ -204,7 +216,7 @@ pub fn tokenize_line(line: &str, theme: &str) -> Vec<Value> {
             }
             let num: String = chars[start..i].iter().collect();
             flush_plain(&mut plain, &mut spans, p.fg);
-            push_span(&mut spans, &num, p.number, false, None);
+            push_span(&mut spans, &num, p.number, false, None, code_font);
             continue;
         }
         plain.push(ch);
@@ -212,7 +224,7 @@ pub fn tokenize_line(line: &str, theme: &str) -> Vec<Value> {
     }
     flush_plain(&mut plain, &mut spans, p.fg);
     if spans.is_empty() {
-        push_span(&mut spans, " ", p.fg, false, None);
+        push_span(&mut spans, " ", p.fg, false, None, code_font);
     }
     spans
 }
@@ -223,6 +235,7 @@ fn execute(inv: &PluginInvocation) -> Result<PluginResult, String> {
     let max_lines = inv.param_i64("maxLines").unwrap_or(50).clamp(10, 120) as usize;
     let show_ln = inv.param_bool("showLineNumbers").unwrap_or(true);
     let p = palette(theme);
+    let code_font = resolve_code_font_family();
 
     let mut outputs = Vec::new();
     for (idx, file) in inv.files.iter().enumerate() {
@@ -289,12 +302,12 @@ fn execute(inv: &PluginInvocation) -> Result<PluginResult, String> {
                     "text": format!("{:>3}", i + 1),
                     "x": outer_pad + card_pad,
                     "y": y,
-                    "fontFamily": "Menlo",
+                    "fontFamily": code_font,
                     "fontSize": font_size,
                     "color": p.muted
                 }));
             }
-            let spans = tokenize_line(line, theme);
+            let spans = tokenize_line_with_font(line, theme, code_font);
             layers.push(json!({
                 "type": "text",
                 "x": outer_pad + card_pad + ln_col_w,
@@ -363,6 +376,21 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn resolves_consolas_on_windows_and_menlo_on_macos() {
+        let win_font = mock_host::with_mock(
+            |op, _| match op {
+                "path.info" => Ok(json!({ "platform": "windows", "normalized": ".", "fileName": "", "directory": "", "root": "", "isRoot": false, "isAbsolute": false, "separator": "\\", "caseInsensitive": true })),
+                _ => Err("unexpected".into()),
+            },
+            resolve_code_font_family,
+        );
+        assert_eq!(win_font, "Consolas");
+        let spans = tokenize_line_with_font("let x = 1; // 注释", "dark", win_font);
+        assert_eq!(spans[0]["fontFamily"], "Consolas");
+        assert!(spans.iter().any(|s| s["text"] == "注释" && s.get("fontFamily").is_none()));
     }
 
     #[test]

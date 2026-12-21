@@ -101,7 +101,7 @@ dependencies = [
 
 [[package]]
 name = "code_card_snap"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "macexplorer_plugin_sdk",
  "serde_json",
@@ -162,7 +162,7 @@ dependencies = [
 
 [[package]]
 name = "dev_launcher_plugin"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "macexplorer_plugin_sdk",
  "serde",
@@ -313,7 +313,7 @@ dependencies = [
 
 [[package]]
 name = "macexplorer_plugin_sdk"
-version = "3.5.0"
+version = "3.6.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -353,7 +353,7 @@ dependencies = [
 
 [[package]]
 name = "pdf_watermark_shield"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "macexplorer_plugin_sdk",
  "serde_json",
@@ -506,7 +506,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "svn_workspace_plugin"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "macexplorer_plugin_sdk",
  "serde",

@@ -1,7 +1,7 @@
 {
   "id": "com.macexplorer.svn-workspace",
   "name": "SVN 版本控制",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "apiVersion": 3,
   "runtime": "wasm-wasip1",
   "entry": "svn_workspace_plugin.wasm",
@@ -11,7 +11,7 @@
   "category": "dev",
   "summary": "完整的 Subversion (SVN) 支持：侧栏工作区与脏仓库角标、文件列表状态徽标、动态右键菜单、三栏工作副本管理、双栏 Diff 与提交历史。",
   "tags": ["SVN", "版本控制", "Diff", "工作区"],
-  "description": "基于 Mac Explorer A2UI 声明式 UI、受控命令行（process:exec）与宿主扩展点构建的完整 SVN 插件，体验全面对标内置 Git。",
+  "changelog": "1.0.1 适配 Windows 路径与平台提示：接入宿主 path.* 与预计算 relativeDirectory/platform，修复反斜杠、盘符根与大小写比较导致的角标和仓库名异常。",
   "developer": "MacExplorer Examples",
   "homepage": "https://macexplorer.top/developers/sdk.html",
   "repository": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
@@ -30,13 +30,13 @@
   },
   "settingsSchema": {
     "title": "SVN 插件配置",
-    "subtitle": "如本机通过 Homebrew 或自定义目录安装了 svn，可留空自动探测或在此指定完整路径。",
+    "subtitle": "如本机通过 Homebrew、TortoiseSVN/SlikSvn 或自定义目录安装了 svn，可留空自动探测或在此指定完整路径。",
     "fields": [
       {
         "id": "svnPath",
         "type": "text",
         "label": "svn 可执行文件路径",
-        "placeholder": "/opt/homebrew/bin/svn（留空自动探测）"
+        "placeholder": "留空自动探测（macOS: /opt/homebrew/bin/svn；Windows: C:\\Program Files\\TortoiseSVN\\bin\\svn.exe）"
       }
     ]
   },

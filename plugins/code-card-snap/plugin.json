@@ -1,7 +1,7 @@
 {
   "id": "com.macexplorer.plugin.code-card",
   "name": "代码与笔记颜值卡片",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "apiVersion": 3,
   "runtime": "wasm-wasip1",
   "entry": "code_card_snap.wasm",
@@ -14,7 +14,7 @@
   "description": "类似 Ray.so / Carbon 的本地零联网代码分享图工具：右键任意代码或 Markdown 文件，自动按词法高亮渲染为带渐变底色、柔和投影、macOS 红黄绿窗口栏和行号的高清分享 PNG 图片。",
   "homepage": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
   "repository": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
-  "changelog": "1.0.1 修复包含中文及中文标点时因 Menlo 缺字导致乱码的问题，改为仅英文/代码保留 Menlo 等宽、中文与非 ASCII 字符走宿主默认中文字体回退，并按中英文实际显示宽度计算卡片宽度。",
+  "changelog": "1.0.2 适配 Windows 平台：按宿主平台自动选择 Consolas / Menlo 代码等宽字体，避免 Windows 下缺少 Menlo 导致对齐错位。",
   "developer": "MacExplorer社区",
   "paid": false,
   "trialDays": 0,

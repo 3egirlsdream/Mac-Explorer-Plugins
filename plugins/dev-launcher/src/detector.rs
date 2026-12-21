@@ -133,7 +133,18 @@ pub fn resolve_project_from_selection(path: &str, is_dir: bool) -> (String, Opti
     if is_dir {
         return (norm, None);
     }
-    let Some((parent, file_name)) = norm.rsplit_once('/') else {
+    if let Ok(info) = host::path_info(&norm) {
+        if !info.directory.is_empty() && !info.file_name.is_empty() {
+            let lower = info.file_name.to_ascii_lowercase();
+            let target = if lower.ends_with(".csproj") || lower.ends_with(".fsproj") {
+                Some(info.file_name)
+            } else {
+                None
+            };
+            return (info.directory, target);
+        }
+    }
+    let Some((parent, file_name)) = norm.rsplit_once(['/', '\\']) else {
         return (norm, None);
     };
     let lower = file_name.to_ascii_lowercase();
@@ -142,8 +153,17 @@ pub fn resolve_project_from_selection(path: &str, is_dir: bool) -> (String, Opti
     } else {
         None
     };
-    let dir = if parent.is_empty() { "/" } else { parent };
-    (dir.to_string(), target)
+    let dir = if parent.is_empty() {
+        "/"
+    } else {
+        parent
+    };
+    let dir = if dir.len() == 2 && dir.as_bytes()[1] == b':' {
+        format!("{dir}\\")
+    } else {
+        dir.to_string()
+    };
+    (dir, target)
 }
 
 /// Detects project ecosystem(s), framework label, package manager, and launchable targets
@@ -295,7 +315,7 @@ fn detect_ecosystems_from_entries(root: &str, entries: &[FsEntry]) -> Vec<Ecosys
             || has_dir(entries, "ios")
             || has_dir(entries, "android")
             || has_dir(entries, "web")
-            || host::fs_stat(&format!("{root}/lib/main.dart"))
+            || host::fs_stat(&join_path(root, "lib/main.dart"))
                 .map(|s| s.exists)
                 .unwrap_or(false);
         if is_flutter {
@@ -306,7 +326,7 @@ fn detect_ecosystems_from_entries(root: &str, entries: &[FsEntry]) -> Vec<Ecosys
     }
 
     if has_file(entries, "Cargo.toml")
-        || host::fs_stat(&format!("{root}/src-tauri/Cargo.toml"))
+        || host::fs_stat(&join_path(root, "src-tauri/Cargo.toml"))
             .map(|s| s.exists)
             .unwrap_or(false)
     {
@@ -452,7 +472,7 @@ fn detect_dotnet(
 
     let has_avalonia = has_file(entries, "App.axaml")
         || targets.iter().any(|t| {
-            host::fs_stat(&format!("{}/App.axaml", t.work_dir))
+            host::fs_stat(&join_path(&t.work_dir, "App.axaml"))
                 .map(|s| s.exists)
                 .unwrap_or(false)
         });
@@ -660,11 +680,11 @@ fn detect_rust(
     probe_cli: bool,
 ) -> (String, Option<String>, Vec<LaunchTarget>) {
     let is_tauri = !has_file(entries, "Cargo.toml")
-        && host::fs_stat(&format!("{root}/src-tauri/Cargo.toml"))
+        && host::fs_stat(&join_path(root, "src-tauri/Cargo.toml"))
             .map(|s| s.exists)
             .unwrap_or(false);
     let cargo_cwd = if is_tauri {
-        format!("{root}/src-tauri")
+        join_path(root, "src-tauri")
     } else {
         root.to_string()
     };
@@ -745,7 +765,7 @@ fn detect_go(
 ) -> (String, Option<String>, Vec<LaunchTarget>) {
     let mut targets = Vec::new();
     if has_dir(entries, "cmd") {
-        if let Ok(cmd_entries) = host::fs_list(&format!("{root}/cmd")) {
+        if let Ok(cmd_entries) = host::fs_list(&join_path(root, "cmd")) {
             for e in cmd_entries
                 .into_iter()
                 .filter(|e| e.is_directory && !e.name.starts_with('.'))
@@ -772,11 +792,8 @@ fn detect_go(
             if !res.not_found && res.exit_code == 0 {
                 for line in res.stdout.lines() {
                     if let Some(dir) = line.strip_prefix("main:") {
-                        let rel = dir
-                            .trim()
-                            .strip_prefix(root)
-                            .map(|r| r.trim_start_matches('/'))
-                            .unwrap_or("");
+                        let rel_raw = relative_subpath(root, dir.trim());
+                        let rel = if rel_raw == "." { "" } else { rel_raw.as_str() };
                         let pkg = if rel.is_empty() {
                             ".".to_string()
                         } else {

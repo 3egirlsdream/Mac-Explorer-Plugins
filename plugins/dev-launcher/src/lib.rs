@@ -810,6 +810,8 @@ mod tests {
                     marker_root: Some("/Users/dev/DemoApp".into()),
                     files: vec![],
                     culture: "zh-CN".into(),
+                    relative_directory: None,
+                    platform: None,
                 });
                 assert!(menu.items.iter().any(|i| i.id == "direct_run"));
                 assert!(menu.items.iter().any(|i| i.id == "rebuild_run"));
@@ -822,6 +824,8 @@ mod tests {
                     files: vec![],
                     payload: None,
                     culture: "zh-CN".into(),
+                    relative_directory: None,
+                    platform: None,
                 });
                 assert!(dep_res.ok);
             },
@@ -1570,6 +1574,143 @@ mod tests {
                 println!("\n=== [11] Docker ({}) ===", dk_prof.framework_label);
                 let dk_test = execute_project(&dk_prof, RunMode::Test, "compose-up", "Debug", "", false, 30);
                 println!("  Docker compose config -> ok={} summary={}", dk_test.ok, dk_test.summary);
+            },
+        );
+    }
+
+    #[test]
+    fn windows_host_uses_path_api_winget_hints_and_skips_homebrew_probing() {
+        use crate::models::{folder_name, infer_user_home, join_path};
+        use crate::runner::find_running_job_for_project;
+        use std::cell::RefCell;
+        use std::rc::Rc;
+
+        let storage_writes = Rc::new(RefCell::new(Vec::<(String, String)>::new()));
+        let writes_ref = storage_writes.clone();
+
+        mock_host::with_mock(
+            move |op, req| match op {
+                "path.info" => {
+                    let p = req["path"].as_str().unwrap_or("");
+                    let norm = p.replace('/', "\\").trim_end_matches('\\').to_string();
+                    let norm = if norm.len() == 2 && norm.as_bytes()[1] == b':' {
+                        format!("{norm}\\")
+                    } else {
+                        norm
+                    };
+                    let idx = norm.rfind('\\');
+                    let file_name = idx.map(|i| norm[i + 1..].to_string()).unwrap_or_else(|| norm.clone());
+                    let directory = idx.map(|i| if i <= 2 { norm[..3].to_string() } else { norm[..i].to_string() }).unwrap_or_default();
+                    Ok(json!({
+                        "normalized": norm,
+                        "fileName": file_name,
+                        "directory": directory,
+                        "root": "C:\\",
+                        "isRoot": norm.eq_ignore_ascii_case("C:\\"),
+                        "isAbsolute": true,
+                        "separator": "\\",
+                        "caseInsensitive": true,
+                        "platform": "windows"
+                    }))
+                }
+                "path.join" => {
+                    let base = req["base"].as_str().unwrap_or("").replace('/', "\\");
+                    let mut acc = base.trim_end_matches('\\').to_string();
+                    if let Some(parts) = req["parts"].as_array() {
+                        for p in parts {
+                            if let Some(s) = p.as_str() {
+                                let cleaned = s.replace('/', "\\").trim_matches('\\').to_string();
+                                if !cleaned.is_empty() && cleaned != "." {
+                                    acc = format!("{acc}\\{cleaned}");
+                                }
+                            }
+                        }
+                    }
+                    Ok(json!({ "path": acc }))
+                }
+                "path.relative" => {
+                    let r = req["root"].as_str().unwrap_or("").replace('\\', "/").trim_end_matches('/').to_lowercase();
+                    let p = req["path"].as_str().unwrap_or("").replace('\\', "/").trim_end_matches('/').to_string();
+                    let pl = p.to_lowercase();
+                    let prefix = format!("{r}/");
+                    if pl == r {
+                        Ok(json!({ "relativePath": "", "isWithinRoot": true }))
+                    } else if pl.starts_with(&prefix) {
+                        Ok(json!({ "relativePath": p[prefix.len()..].to_string(), "isWithinRoot": true }))
+                    } else {
+                        Ok(json!({ "relativePath": p, "isWithinRoot": false }))
+                    }
+                }
+                "path.equals" => {
+                    let l = req["left"].as_str().unwrap_or("").replace('/', "\\").trim_end_matches('\\').to_lowercase();
+                    let r = req["right"].as_str().unwrap_or("").replace('/', "\\").trim_end_matches('\\').to_lowercase();
+                    Ok(json!({ "equal": l == r }))
+                }
+                "storage.set" => {
+                    writes_ref.borrow_mut().push((
+                        req["key"].as_str().unwrap_or("").to_string(),
+                        req["value"].as_str().unwrap_or("").to_string(),
+                    ));
+                    Ok(json!({}))
+                }
+                "process.exec" => Ok(json!({
+                    "notFound": true,
+                    "executable": req["executable"],
+                    "exitCode": -1,
+                    "stdout": "",
+                    "stderr": "not found",
+                    "timedOut": false,
+                    "truncated": false
+                })),
+                _ => Ok(json!({})),
+            },
+            || {
+                assert_eq!(folder_name(r"C:\Users\alice\DemoApp\"), "DemoApp");
+                assert_eq!(join_path(r"C:\Users\alice\DemoApp", "src/main.rs"), r"C:\Users\alice\DemoApp\src\main.rs");
+                assert_eq!(
+                    resolve_project_from_selection(r"C:\Users\alice\DemoApp\Demo.csproj", false),
+                    (r"C:\Users\alice\DemoApp".to_string(), Some("Demo.csproj".to_string()))
+                );
+                assert_eq!(
+                    infer_user_home(Some(r"C:\Users\alice\DemoApp")),
+                    Some(r"C:\Users\alice".to_string())
+                );
+                assert_eq!(
+                    crate::preflight::default_install_hint("dotnet"),
+                    Some("winget install Microsoft.DotNet.SDK.10")
+                );
+                let job = ManagedProcessInfo {
+                    job_id: "j1".into(),
+                    pid: 1,
+                    executable: "dotnet".into(),
+                    resolved_path: None,
+                    cwd: r"c:\users\alice\demoapp\src".into(),
+                    label: "Demo".into(),
+                    running: true,
+                    exit_code: None,
+                    started_at: Some(String::new()),
+                    exited_at: None,
+                    log_length: 0,
+                };
+                assert!(find_running_job_for_project(&[job], r"C:\Users\alice\DemoApp").is_some());
+
+                // Must NOT probe /opt/homebrew/... paths when host reports windows
+                let _ = crate::runner::exec_tool_probe(
+                    "dotnet",
+                    Some("dotnetPath"),
+                    &["--list-sdks"],
+                    Some(r"C:\Users\alice\DemoApp"),
+                    5,
+                );
+                assert!(storage_writes.borrow().is_empty());
+
+                let cmd = crate::runner::CommandSpec {
+                    executable: "dotnet".into(),
+                    setting_key: Some("dotnetPath".into()),
+                    args: vec!["run".into(), "--project".into(), r"C:\My App\Demo.csproj".into()],
+                    cwd: r"C:\My App".into(),
+                };
+                assert!(cmd.display_command().contains("\"C:\\My App\\Demo.csproj\""));
             },
         );
     }

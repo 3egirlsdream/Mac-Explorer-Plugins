@@ -1,6 +1,6 @@
 [package]
 name = "dev_launcher_plugin"
-version = "1.1.0"
+version = "1.1.1"
 edition = "2021"
 license = "MIT"
 description = "MacExplorer A2UI plugin: lightweight multi-language dev project launcher with build/rebuild and strict dependency preflight"

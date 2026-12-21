@@ -1,7 +1,7 @@
 {
   "id": "com.macexplorer.dev-launcher",
   "name": "开发项目启动器",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "apiVersion": 3,
   "runtime": "wasm-wasip1",
   "entry": "dev_launcher_plugin.wasm",
@@ -15,7 +15,7 @@
   "developer": "MacExplorer Examples",
   "homepage": "https://macexplorer.top/developers/sdk.html",
   "repository": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
-  "changelog": "1.1.0 重大升级：接入宿主后台托管进程 API（process.spawn / stop / list / readLogs），启动后秒返回不卡界面，按钮自动切换「中断 / 停止」，支持同时启动多个不同项目与低频静默日志刷新。",
+  "changelog": "1.1.1 适配 Windows 路径与平台提示：接入宿主 path.* API 归一化路径与项目匹配，不在 Windows 上探测 Homebrew 路径，并按宿主平台给出对应安装命令提示。",
   "paid": false,
   "trialDays": 0,
   "permissions": [
@@ -58,7 +58,7 @@
   },
   "settingsSchema": {
     "title": "开发项目启动器配置",
-    "subtitle": "配置默认超时及非常规安装路径（如 ~/.dotnet/dotnet、Homebrew 或 nvm 路径，留空自动探测）。",
+    "subtitle": "配置默认超时及非常规安装路径（支持 ~/ 或 ~\\ 展开；留空自动探测常见安装目录与 PATH）。",
     "sections": [
       {
         "title": "运行控制",

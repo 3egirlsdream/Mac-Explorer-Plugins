@@ -1,3 +1,3 @@
 # Mac Explorer Plugin Artifact Checksum
-57ca2342ddf34f15991d82769d698115c6634c23ee6c22179761db9b8d3f912d  code-card-snap-1.0.1.mexplug
-# mexplug-pack output: /Users/jiangxinji/Documents/Mac-Explorer-Plugins/artifacts/code-card-snap/code-card-snap-1.0.1.mexplug (sha256: 57ca2342ddf34f15991d82769d698115c6634c23ee6c22179761db9b8d3f912d)
+f7f99fcfe675ca08b4dfee454f6de6b10cacf13f706bd6d7c0adaba2d4c53f2f  code-card-snap-1.0.2.mexplug
+# mexplug-pack output: /Users/jiangxinji/Documents/Mac-Explorer-Plugins/artifacts/code-card-snap/code-card-snap-1.0.2.mexplug (sha256: f7f99fcfe675ca08b4dfee454f6de6b10cacf13f706bd6d7c0adaba2d4c53f2f)
