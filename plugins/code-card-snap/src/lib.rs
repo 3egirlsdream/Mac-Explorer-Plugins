@@ -86,11 +86,62 @@ fn is_keyword(w: &str) -> bool {
     )
 }
 
+const CODE_FONT_FAMILY: &str = "Menlo";
+
+fn push_span(
+    out: &mut Vec<Value>,
+    text: &str,
+    color: &str,
+    italic: bool,
+    font_weight: Option<&str>,
+) {
+    if text.is_empty() {
+        return;
+    }
+    let mut chars = text.chars().peekable();
+    while let Some(&first) = chars.peek() {
+        let is_ascii = first.is_ascii();
+        let mut run = String::new();
+        while let Some(&ch) = chars.peek() {
+            if ch.is_ascii() != is_ascii {
+                break;
+            }
+            run.push(ch);
+            chars.next();
+        }
+        let mut span = json!({ "text": run, "color": color });
+        if is_ascii {
+            span["fontFamily"] = json!(CODE_FONT_FAMILY);
+        }
+        if italic {
+            span["italic"] = json!(true);
+        }
+        if let Some(weight) = font_weight {
+            span["fontWeight"] = json!(weight);
+        }
+        out.push(span);
+    }
+}
+
+fn estimate_line_width(line: &str, font_size: f64) -> f64 {
+    line.chars()
+        .map(|ch| {
+            if ch.is_ascii() {
+                font_size * 0.61
+            } else {
+                font_size * 1.02
+            }
+        })
+        .sum()
+}
+
 pub fn tokenize_line(line: &str, theme: &str) -> Vec<Value> {
     let p = palette(theme);
     let trimmed = line.trim_start();
     if trimmed.starts_with("//") || trimmed.starts_with('#') || trimmed.starts_with("--") {
-        return vec![json!({ "text": line, "color": p.comment, "italic": true })];
+        let mut spans = Vec::new();
+        push_span(&mut spans, line, p.comment, true, None);
+        return spans;
     }
     let mut spans = Vec::new();
     let chars: Vec<char> = line.chars().collect();
@@ -99,7 +150,8 @@ pub fn tokenize_line(line: &str, theme: &str) -> Vec<Value> {
 
     let flush_plain = |buf: &mut String, out: &mut Vec<Value>, color: &str| {
         if !buf.is_empty() {
-            out.push(json!({ "text": std::mem::take(buf), "color": color }));
+            let text = std::mem::take(buf);
+            push_span(out, &text, color, false, None);
         }
     };
 
@@ -122,13 +174,13 @@ pub fn tokenize_line(line: &str, theme: &str) -> Vec<Value> {
                 }
                 i += 1;
             }
-            spans.push(json!({ "text": s, "color": p.string }));
+            push_span(&mut spans, &s, p.string, false, None);
             continue;
         }
         if ch == '/' && i + 1 < chars.len() && chars[i + 1] == '/' {
             flush_plain(&mut plain, &mut spans, p.fg);
             let rest: String = chars[i..].iter().collect();
-            spans.push(json!({ "text": rest, "color": p.comment, "italic": true }));
+            push_span(&mut spans, &rest, p.comment, true, None);
             break;
         }
         if ch.is_ascii_alphabetic() || ch == '_' {
@@ -139,7 +191,7 @@ pub fn tokenize_line(line: &str, theme: &str) -> Vec<Value> {
             let word: String = chars[start..i].iter().collect();
             if is_keyword(&word) {
                 flush_plain(&mut plain, &mut spans, p.fg);
-                spans.push(json!({ "text": word, "color": p.keyword, "fontWeight": "semibold" }));
+                push_span(&mut spans, &word, p.keyword, false, Some("semibold"));
             } else {
                 plain.push_str(&word);
             }
@@ -152,7 +204,7 @@ pub fn tokenize_line(line: &str, theme: &str) -> Vec<Value> {
             }
             let num: String = chars[start..i].iter().collect();
             flush_plain(&mut plain, &mut spans, p.fg);
-            spans.push(json!({ "text": num, "color": p.number }));
+            push_span(&mut spans, &num, p.number, false, None);
             continue;
         }
         plain.push(ch);
@@ -160,7 +212,7 @@ pub fn tokenize_line(line: &str, theme: &str) -> Vec<Value> {
     }
     flush_plain(&mut plain, &mut spans, p.fg);
     if spans.is_empty() {
-        spans.push(json!({ "text": " ", "color": p.fg }));
+        push_span(&mut spans, " ", p.fg, false, None);
     }
     spans
 }
@@ -190,12 +242,14 @@ fn execute(inv: &PluginInvocation) -> Result<PluginResult, String> {
             lines.push("// (空文件)".into());
         }
 
-        let longest_chars = lines.iter().map(|l| l.chars().count()).max().unwrap_or(20).clamp(32, 100);
-        let char_w = (font_size as f64 * 0.62) as i32;
+        let max_line_w = lines
+            .iter()
+            .map(|l| estimate_line_width(l, font_size as f64))
+            .fold(0.0_f64, f64::max);
         let line_h = (font_size as f64 * 1.55) as i32;
         let ln_col_w = if show_ln { 56 } else { 0 };
         let card_pad = 32;
-        let card_w = (longest_chars as i32 * char_w + ln_col_w + card_pad * 2).clamp(640, 1500);
+        let card_w = (max_line_w.ceil() as i32 + ln_col_w + card_pad * 2).clamp(640, 2200);
         let bar_h = 48;
         let card_h = bar_h + (lines.len() as i32) * line_h + card_pad * 2;
         let outer_pad = 72;
@@ -245,7 +299,6 @@ fn execute(inv: &PluginInvocation) -> Result<PluginResult, String> {
                 "type": "text",
                 "x": outer_pad + card_pad + ln_col_w,
                 "y": y,
-                "fontFamily": "Menlo",
                 "fontSize": font_size,
                 "color": p.fg,
                 "spans": spans
@@ -285,5 +338,37 @@ mod tests {
         assert!(spans.iter().any(|s| s["text"] == "pub"));
         assert!(spans.iter().any(|s| s["text"] == "\"hello\""));
         assert!(spans.iter().any(|s| s["italic"] == true));
+    }
+
+    #[test]
+    fn tokenizer_omits_menlo_for_cjk_and_keeps_it_for_ascii() {
+        for line in [
+            "let msg = \"你好，世界！\"; // 中文注释 123",
+            "    // 中文标题：说明",
+            "# 笔记标题",
+        ] {
+            let spans = tokenize_line(line, "dark");
+            let joined: String = spans
+                .iter()
+                .map(|s| s["text"].as_str().unwrap())
+                .collect();
+            assert_eq!(joined, line);
+            for span in &spans {
+                let text = span["text"].as_str().unwrap();
+                if text.is_ascii() {
+                    assert_eq!(span["fontFamily"], "Menlo");
+                } else {
+                    assert!(text.chars().all(|ch| !ch.is_ascii()));
+                    assert!(span.get("fontFamily").is_none());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn estimate_line_width_accounts_for_cjk_chars() {
+        let ascii = estimate_line_width("abcdefghij", 20.0);
+        let cjk = estimate_line_width("你好世界中文测试文本", 20.0);
+        assert!(cjk > ascii * 1.5);
     }
 }

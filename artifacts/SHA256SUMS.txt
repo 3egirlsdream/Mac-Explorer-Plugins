@@ -1,7 +1,7 @@
 a501e8be3b2281a0c03fac4a1eca56f6a24863769672bffde5e15654240406b2  ai-image-helper-1.0.0.mexplug
 80f3f1d108df96ecfbf702df57c172dca81c2dd1297f6f2600c0377595ca5cf7  ai-media-transcribe-1.0.0.mexplug
 36847bbdcb78d71bc16a9ec2d059a729548f21fe26e4a597444abd8caf6849e2  ai-pdf-assistant-1.0.0.mexplug
-d6d528d6f1a0ab89bfecc4a31a9d9419df0614f6d0a43ac5fdbc3cdfb1937a78  code-card-snap-1.0.0.mexplug
+57ca2342ddf34f15991d82769d698115c6634c23ee6c22179761db9b8d3f912d  code-card-snap-1.0.1.mexplug
 9e370094a8564d1aaa6728d1f9cce0ba71159be9e31ff4b8adaf39c61bbb6f44  cover-studio-1.0.0.mexplug
 a805e7aeddae69ab1db25e11ffb17764567363ca27d3263a0345393eb040ffce  folder-asset-picker-1.0.0.mexplug
 ffc1e927b30823f3be626c08470d22107eca084d0e8a5d043a7799237ca537cd  folder-diff-compare-1.0.0.mexplug
