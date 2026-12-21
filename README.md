@@ -1,20 +1,27 @@
 # Mac Explorer Plugins & Official Examples（API v3 · Wasm）
 
-Mac Explorer 官方插件示例与实用插件合集，基于 [Mac Explorer 官方插件开发文档](https://macexplorer.top/developers/docs.html) 与 `MacExplorer-PluginSDK-2.1.0`（Rust Guest SDK `macexplorer_plugin_sdk` v3.3.0）构建。所有插件编译为平台无关的 `wasm32-wasip1` 字节码，免签名公证，一次打包全架构通用（Apple Silicon & Intel Mac）。
+Mac Explorer 官方插件示例与实用插件合集，基于 [MacExplorer开放平台 · 开发文档](https://macexplorer.top/developers/docs) 与 `MacExplorer-PluginSDK-2.2.0`（Rust Guest SDK `macexplorer_plugin_sdk` v3.5.0）构建。所有插件编译为平台无关的 `wasm32-wasip1` 字节码，免签名公证，一次打包全架构通用（Apple Silicon & Intel Mac）。
+
+- 官网：https://macexplorer.top/
+- 插件市场：https://macexplorer.top/developers/
+- 开发文档：https://macexplorer.top/developers/docs
+- SDK 下载：https://macexplorer.top/developers/sdk
+- 开发者中心（上传发布）：https://macexplorer.top/developers/console
+- 插件市场 API：`https://thankful.top/api/PluginMarket/`（网页端暂不可用时，可依次调用 `Login` → `UploadToken` → 直传七牛 `uploadUrl` → `Complete` 发布）
 
 > 自 SDK v2.1.0 起，官方 SDK 压缩包不再内置 `examples/` 目录，全部官方入门、A2UI 声明式界面、受控命令行（`process:exec`）及社区实战插件均统一维护在本仓库。
 
 ## 快速开始
 
 ```bash
-# 1. 下载官方 SDK v2.1.0（含 Rust Guest SDK v3.3.0 与 NativeAOT mexplug-pack）
+# 1. 下载官方 SDK v2.2.0（含 Rust Guest SDK v3.5.0 与 NativeAOT mexplug-pack）
 ./scripts/setup-sdk.sh
-# 本地已有压缩包时也可：./scripts/setup-sdk.sh --local /path/to/MacExplorer-PluginSDK-2.1.0.zip
+# 本地已有压缩包时也可：./scripts/setup-sdk.sh --local /path/to/MacExplorer-PluginSDK-2.2.0.zip
 
 # 2. 运行全部纯 Rust 单元测试（含 mock_host 离线测试）
 cargo test --workspace
 
-# 3. 编译并打包指定插件（不传参数则打包全部 19 款）
+# 3. 编译并打包指定插件（不传参数则打包全部 20 款）
 ./scripts/build-plugin.sh image-compare svn-workspace wasm-simple-plugin
 ```
 
@@ -28,12 +35,13 @@ cargo test --workspace
 | A2UI 交互弹窗 | [`plugins/image-compare`](./plugins/image-compare) | 图片重叠对比 | A2UI 弹窗 Surface、零延迟 `compare_canvas`（拉帘/叠图/并排/像素差值/闪烁）、缩放平移与导出 |
 | A2UI 完整工作区 + CLI | [`plugins/svn-workspace`](./plugins/svn-workspace) | SVN 版本控制 | 侧栏扩展与角标、文件列表徽标、动态右键菜单、三栏工作区、`diff_viewer`、`process:exec` 受控命令行 |
 
-## 实用插件合集（16 款）
+## 实用插件合集（17 款）
 
 | 分类 | 插件目录 | 名称 | 核心功能 |
 | :--- | :--- | :--- | :--- |
+| 效率与开发 | [`dev-launcher`](./plugins/dev-launcher) | 开发项目启动器 | 轻量启动/重编译 C#/.NET、前端、Rust、Go、Java、Python、Swift、Flutter、C/C++ 与 Docker 项目，双层依赖体检即时报错 |
 | 隐私与安全 | `privacy-sanitizer` | 隐私脱敏卫士 | 图片清除 EXIF/GPS；日志/文档敏感信息自动打码 |
-| 隐私与安全 | `local-vault-encrypt` | 本地加密保险箱 | 文件/文件夹 ZIP + AES-256-GCM 密码加密与一键解密 |
+| 隐私与安全 | `local-vault-encrypt` | 密信胶囊 | 图种隐身（藏进普通 PNG 封面图）与浏览器零依赖 HTML 离线自解压，兼容解密旧版 `.mevault` |
 | 效率与开发 | `repo-pack-for-ai` | AI 源码打包器 | 一键打包项目目录为带目录树与 Token 估算的 Markdown |
 | 效率与开发 | `folder-diff-compare` | 文件与目录找不同 | 双文件/双文件夹哈希递归对比与 Markdown 报告 |
 | 视觉与画布 | `shot-beautifier` | 截图精装美化器 | 自动添加渐变背景、圆角阴影、macOS 窗口栏与水印 |
