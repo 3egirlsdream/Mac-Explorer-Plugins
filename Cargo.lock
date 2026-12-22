@@ -317,7 +317,7 @@ dependencies = [
 
 [[package]]
 name = "macexplorer_plugin_sdk"
-version = "4.2.0"
+version = "4.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -430,6 +430,15 @@ dependencies = [
 [[package]]
 name = "repo_pack_for_ai"
 version = "2.0.0"
+dependencies = [
+ "macexplorer_plugin_sdk",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "sample_preview_plugin"
+version = "1.0.0"
 dependencies = [
  "macexplorer_plugin_sdk",
  "serde",

@@ -1,0 +1,35 @@
+{
+  "id": "com.example.sample-preview",
+  "name": "示例预览插件 (.mepvw)",
+  "version": "1.0.0",
+  "apiVersion": 4,
+  "runtime": "wasm-wasip1",
+  "entry": "sample_preview_plugin.wasm",
+  "architecture": "wasm32",
+  "icon": "document",
+  "category": "productivity",
+  "summary": "跨平台纯预览示例插件：无 commands，仅声明 .mepvw 扩展名与 files:read，演示 API v4 无状态多页渲染。",
+  "tags": ["预览", "示例", "跨平台"],
+  "description": "演示无状态 preview_open / preview_render / preview_close 协议：宿主持有界面与主题，插件仅输出安全 PNG 页面。",
+  "developer": "MacExplorer社区",
+  "homepage": "https://macexplorer.top/developers/sdk.html",
+  "repository": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
+  "permissions": [
+    "files:read"
+  ],
+  "limits": {
+    "maxMemoryMb": 64,
+    "maxDataMb": 8,
+    "maxPreviewFileMb": 64
+  },
+  "contributions": {
+    "previews": [
+      {
+        "id": "mepvw-preview",
+        "extensions": [".mepvw"],
+        "priority": 10
+      }
+    ]
+  },
+  "commands": []
+}

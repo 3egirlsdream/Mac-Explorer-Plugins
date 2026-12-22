@@ -1,6 +1,6 @@
 # Mac Explorer Plugins & Official Examples（API v4 · A2UI v2 · Wasm）
 
-Mac Explorer 官方插件示例与实用插件合集，基于 [MacExplorer开放平台 · 开发文档](https://macexplorer.top/developers/docs) 与 `MacExplorer-PluginSDK-3.2.1`（Rust Guest SDK `macexplorer_plugin_sdk` v4.2.1，`apiVersion: 4` / `a2UiVersion: 2`，最低宿主 **Mac Explorer 2.0.46+**）构建。所有插件编译为平台无关的 `wasm32-wasip1` 字节码，免签名公证，一次打包全架构通用（macOS Apple Silicon & Intel、Windows `x64` & `arm64`）。
+Mac Explorer 官方插件示例与实用插件合集，基于 [MacExplorer开放平台 · 开发文档](https://macexplorer.top/developers/docs) 与 `MacExplorer-PluginSDK-3.3.0`（Rust Guest SDK `macexplorer_plugin_sdk` v4.3.0，`apiVersion: 4` / `a2UiVersion: 2`，最低宿主 **Mac Explorer 2.0.46+**；无状态文件预览示例需 **2.0.48+**）构建。所有插件编译为平台无关的 `wasm32-wasip1` 字节码，免签名公证，一次打包全架构通用（macOS Apple Silicon & Intel、Windows `x64` & `arm64`）。
 
 - 官网：https://macexplorer.top/
 - 插件市场：https://macexplorer.top/developers/
@@ -14,28 +14,29 @@ Mac Explorer 官方插件示例与实用插件合集，基于 [MacExplorer开放
 ## 快速开始
 
 ```bash
-# 1. 下载官方 SDK v3.2.1（含 Rust Guest SDK v4.2.1 与 NativeAOT mexplug-pack 3.2.1）
+# 1. 下载官方 SDK v3.3.0（含 Rust Guest SDK v4.3.0 与 NativeAOT mexplug-pack 3.3.0）
 ./scripts/setup-sdk.sh
-# 本地已有压缩包时也可：./scripts/setup-sdk.sh --local /path/to/MacExplorer-PluginSDK-3.2.1.zip
+# 本地已有压缩包时也可：./scripts/setup-sdk.sh --local /path/to/MacExplorer-PluginSDK-3.3.0.zip
 
 # 2. 运行全部纯 Rust 单元测试（含 validate_surface_v2 静态校验与 mock_host 离线测试）
 cargo test --workspace
 
-# 3. 编译并打包指定插件（不传参数则打包全部 20 款）
+# 3. 编译并打包指定插件（不传参数则打包全部 21 款）
 ./scripts/build-plugin.sh image-compare svn-workspace wasm-simple-plugin
 ```
 
 打包产物位于 `artifacts/<plugin-name>/<plugin-name>-<version>.mexplug`，在 Mac Explorer 中打开 **「设置 → 插件 → 导入插件 (.mexplug)…」** 即可安装使用。
 
-## 官方入门与 A2UI 样板（3 款）
+## 官方入门、A2UI 与预览样板（4 款）
 
 | 推荐场景 | 插件目录 | 名称 | 涵盖的核心能力 |
 | :--- | :--- | :--- | :--- |
 | 入门最小模板 | [`plugins/wasm-simple-plugin`](./plugins/wasm-simple-plugin) | Wasm 工具示例 | 声明式表单、文件读写、SHA-256 摘要、文件夹 ZIP 打包、剪贴板 |
 | A2UI 交互弹窗 | [`plugins/image-compare`](./plugins/image-compare) | 图片重叠对比 | A2UI 弹窗 Surface、零延迟 `compare_canvas`（拉帘/叠图/并排/像素差值/闪烁）、缩放平移与导出 |
 | A2UI 完整工作区 + CLI | [`plugins/svn-workspace`](./plugins/svn-workspace) | SVN 版本控制 | 侧栏扩展与角标、文件列表徽标、动态右键菜单、三栏工作区、`diff_viewer`、`process:exec` 受控命令行 |
+| 无状态文件预览 | [`plugins/sample-preview-plugin`](./plugins/sample-preview-plugin) | 示例预览插件 (.mepvw) | `contributions.previews`、`preview_open` / `preview_render` / `preview_close`、无状态分页 PNG 渲染与单页失败隔离 |
 
-> 目前仓库 `plugins/` 下的 **全部 20 款插件** 均已升级为 **API v4 / A2UI v2**（`apiVersion: 4`）。剩余 10 款插件的完整迁移记录与验证报告见 [docs/sdk-v4-remaining-10-migration.md](./docs/sdk-v4-remaining-10-migration.md)。
+> 目前仓库 `plugins/` 下的 **全部 21 款插件** 均已升级为 **API v4 / A2UI v2**（`apiVersion: 4`）。剩余 10 款插件的完整迁移记录与验证报告见 [docs/sdk-v4-remaining-10-migration.md](./docs/sdk-v4-remaining-10-migration.md)。
 
 ## 实用插件合集（17 款）
 

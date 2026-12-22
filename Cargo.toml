@@ -21,6 +21,7 @@ members = [
     "plugins/ai-image-helper",
     "plugins/cover-studio",
     "plugins/folder-asset-picker",
+    "plugins/sample-preview-plugin",
 ]
 
 [workspace.dependencies]
