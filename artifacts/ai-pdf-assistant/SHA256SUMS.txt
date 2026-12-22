@@ -1,1 +1,1 @@
-36847bbdcb78d71bc16a9ec2d059a729548f21fe26e4a597444abd8caf6849e2  ai-pdf-assistant-1.0.0.mexplug
+efbf8a681a45cf4c9b86b1ecdb324278a46ba09b79045f49e0cfae5368f40ccc  ai-pdf-assistant-2.0.0.mexplug

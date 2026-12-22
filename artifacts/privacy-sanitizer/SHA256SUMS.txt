@@ -1,1 +1,1 @@
-d81f96e8e8145f6211e5fa14e68b504402ae9f5ceca1ea90d8a31212fa17f1c2  privacy-sanitizer-1.0.0.mexplug
+727cb4ab5186c772b0d2573f34288e8f3951de1f53e9daee6d490aa392c90665  privacy-sanitizer-2.0.0.mexplug

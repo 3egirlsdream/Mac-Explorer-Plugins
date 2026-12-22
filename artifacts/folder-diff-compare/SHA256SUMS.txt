@@ -1,1 +1,1 @@
-ffc1e927b30823f3be626c08470d22107eca084d0e8a5d043a7799237ca537cd  folder-diff-compare-1.0.0.mexplug
+bc9643fa6e33e5f1cb7fefa217137b6faacf295615803eecbfd10971aad2c577  folder-diff-compare-2.0.0.mexplug

@@ -1,1 +1,1 @@
-80f3f1d108df96ecfbf702df57c172dca81c2dd1297f6f2600c0377595ca5cf7  ai-media-transcribe-1.0.0.mexplug
+72b8715cddaba1480261c185f530c225ed214eff0e5ddfdd2793faa60cab681f  ai-media-transcribe-2.0.0.mexplug

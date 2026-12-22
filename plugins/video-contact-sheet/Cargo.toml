@@ -1,6 +1,6 @@
 [package]
 name = "video_contact_sheet"
-version = "1.0.0"
+version = "2.0.0"
 edition = "2021"
 
 [lib]
@@ -8,6 +8,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 macexplorer_plugin_sdk = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 gif = "0.13"
 flate2 = "1"

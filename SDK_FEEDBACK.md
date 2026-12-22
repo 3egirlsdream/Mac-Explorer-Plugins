@@ -40,3 +40,27 @@
   1. `cargo test --workspace`（全部纯 Rust 单元测试，0 警告、0 失败）；
   2. 官方 `MacExplorer-PluginSDK-2.0.3` 内置 NativeAOT `tools/mexplug-pack` 安全校验与打包；
   3. **本机 Mac Explorer 真机导入与实操**：16 款 `.mexplug` 全部通过「设置 → 插件 → 导入 (.mexplug)…」弹窗安装成功（`已安装 (17)`），并在真实文件列表右键菜单中逐一触发表单、双栏面板、WAMR 沙盒执行、Skia 画布、PDFKit、AVFoundation、AES-256-GCM 加解密、本地 Mock AI/图床以及公网 Iconify 实时接口，全部零失败通过并已将真机产物留存在 `artifacts/<插件名>/verification/`。
+
+---
+
+## 四、SDK 3.2.0 / A2UI v2 迁移与 Mac Explorer 2.0.46 真机实测反馈
+
+在将剩余 10 款 API v3 插件全量迁移到 `MacExplorer-PluginSDK-3.2.0`（Rust Guest SDK `4.2.0`、`apiVersion: 4` / `a2UiVersion: 2`），并通过 WASI Preview 1 自动化校验脚本与独立隔离环境下的 **Mac Explorer 2.0.46** 真机界面实测后，整理出以下文档、SDK 与宿主界面改进项（完整迁移与修复记录见 [docs/sdk-v4-remaining-10-migration.md](./docs/sdk-v4-remaining-10-migration.md)）：
+
+| 编号 | 优先级 | 类别 | 实际踩坑场景与现象 | 建议改进方案 |
+| :--- | :--- | :--- | :--- | :--- |
+| **DOC-BUG-01** | **P0** | 离线文档 (`vendor/sdk/API.md` 第 173–207 行) | 「最小 API v4 / A2UI v2 Rust SDK 示例」仍为旧签名（如 `ui_v2::column("root", ...)`、`text_bind("greeting", ...)`、`text_input("name_input", "name")`、`local_button("reset_btn", ...)`、`button("run_btn", ...)`、`SurfaceV2Patch::empty().toast("info", msg)`、`.completed(...)`、`.shortcut(...)`、`.data(...)`），第三方开发者直接复制无法编译 | 按 `macexplorer_plugin_sdk 4.2.0` 实际导出签名重写该示例代码，并在发布 SDK 前加入 `rustdoc`/示例编译检查 |
+| **DOC-GAP-01** | **P1** | 离线文档 (`API.md` 第 153 / 369 行) | 说明 `file_picker` 非保存/非目录模式会授予临时读取权限，但未写明绑定值返回的是虚拟路径（实测为 `/in/...`）还是宿主真实路径，开发者不确定能否直接 `std::fs::read` | 明确写出返回路径格式（虚拟路径还是真实路径）、沙盒读取方式以及权限生命周期 |
+| **DOC-GAP-02** | **P1** | 离线文档 (`API.md` 第 335 行) | `qr` 图层仅写“Byte 模式 ECC M，版本 1–4”，未标明最大容量为 **62 UTF-8 字节**，也未说明超长时宿主是报错还是跳过绘制 | 直接注明 `≤ 62 UTF-8 字节` 上限及超长回退行为 |
+| **DOC-GAP-03** | **P1** | 离线文档 (`API.md` 6.1 节) | `list` 开启 `checkable(true)` 时的数据项结构（`id` / `title` / `detail` / `badge` / `badgeTone` / `checked`）与 `on("check")` 回调字段（`itemId` / `checked`）未列入组件表，只能参考已有插件源码 | 补齐 `list` 与 `checkable` 的 JSON 字段速查表 |
+| **DOC-GAP-04** | **P2** | 离线文档 (`API.md` 第 331 行) | `blurMask` 的 `startOffset` / `endOffset` 未注明是否为 `0..1` 归一化单位，也未说明 `radial` 默认圆心规则 | 在 `image` 图层字段说明中补充 `blurMask` 单位与圆心默认规则 |
+| **HOST-UI-01** | **P1** | 宿主画布 (`canvas` `text` 图层) | 真机实测 `local-vault-encrypt` 与 `quick-upload-link` 时，字符串中的 `\n` 会被折成单个空格导致整句挤成一行并在窄画布左右裁切（已在两款插件改为拆分两层 `text` + `maxWidth` 规避） | 在宿主 Skia 渲染中支持 `text` 图层 `\n` 换行绘制，或在 `API.md` 明确提示仅支持单行 / 改用 `spans[]` |
+| **HOST-UI-02** | **P2** | 宿主弹窗（插件安装确认） | 通过 UI 导入 `.mexplug` 弹出「安装插件：…」确认框后，按回车键（`Return`）未触发默认确认，必须鼠标点击蓝色「安装」按钮 | 为安装确认弹窗「安装」按钮设置默认聚焦 / `IsDefault=true` |
+| **HOST-UI-03** | **P2** | 宿主组件渲染细节 | ① `progress_bar` 数值为 `0` 时仍露出一道浅灰空白条（插件侧已用 `.visible(gt("progressPct", 0.0))` 规避）；② `number_input` 的 `.suffix("%")` 渲染在圆角步进框外略显分离；③ 双栏 `diff_viewer` 在左右两栏都重复显示了同一行 `@@ -1,8 +1,8 @@` hunk 头 | 视设计需要隐藏/弱化 0% 默认条外观、将 `suffix` 收入步进框内、并在并排 diff 中只渲染居中或精简 hunk 标识 |
+| **SDK-API-01** | **P2** | Rust SDK 校验与签名 (`surface_v2.rs` / `ui_v2.rs`) | ① `validate_surface_v2` 尚未检查 `canvas` 图层字段（如旧版 `gradient.angle` 未知属性、`qr.data` 超 62 字节、`tone` 值域）；② `ui_v2::badge` / `text` / `local_button` 仅接受 `&str`，与 `subtitle` / `status` 的 `impl Into<String>` 不一致 | 增强 `validate_surface_v2` 图层 schema 校验；统一公开构建器字符串参数为 `impl Into<String>`（或 `AsRef<str>`） |
+| **SDK-API-02** | **P2** | A2UI v2 绑定 (`path_or`) | `local-vault-encrypt` 解密页使用 `PluginUiV2Binding::path_or("decNote", json!("（无）"))` 时，字段为空字符串 `""` 不会触发回退（仍显示空白），仅在 `null`/缺失时回退 | 在文档说明 `path_or` 仅判断 `null`/缺失，或提供 `coalesce_empty` / `non_empty_or` 辅助方法 |
+
+> ✅ **跟进状态（SDK 3.2.1 / Rust SDK 4.2.1 已发布）**：
+> - 已修复并发布至官方 `sdk-v3.2.1`：`DOC-BUG-01`（重写 `API.md` 快速开始示例并新增编译校验单测）、`DOC-GAP-01`～`04`（补齐 `file_picker` `/in/...` 路径、`qr` 62 字节上限、`list.checkable` 数据表、`blurMask` 单位说明）、`SDK-API-01` 部分（`validate_surface_v2` 新增 `gradient.angle`、`qr > 62`、`image.tone` 范围校验）、`SDK-API-02`（补齐 `path_or` 空字符串说明），并同步更新官网 `/developers/docs`、`/developers/sdk` 与本仓 `README.md` / `scripts/setup-sdk.sh`。
+> - 已在宿主代码提交修复（随下一版 Mac Explorer 发布生效）：`HOST-UI-01`（`PluginCanvasRenderer` 普通 `text` 支持 `\n` / `\r\n` 多行绘制）与 `HOST-UI-02`（`PluginFormDialog` 支持回车确认与 `Escape` 取消）。
+> - 待后续迭代：`HOST-UI-03`（`progress_bar` 0% 外观、`number_input` 后缀间距、`diff_viewer` 双栏 hunk 头）及 `ui_v2` 字符串参数统一为 `impl Into<String>`。

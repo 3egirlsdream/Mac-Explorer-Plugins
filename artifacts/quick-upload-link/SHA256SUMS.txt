@@ -1,1 +1,1 @@
-6e54b9b4f532af784eaa8cb03e1c4b358f8db2e4e47cdc8f7f174eb453059c24  quick-upload-link-1.0.0.mexplug
+ae3576dc2532c8d05ad403fa68176edceaa5a6e6bed1a8ab9ebc55e603fa2078  quick-upload-link-2.0.0.mexplug

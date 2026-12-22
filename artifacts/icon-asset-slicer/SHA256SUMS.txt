@@ -1,1 +1,1 @@
-6d8ac89b29f9a2c781a8147a763d9f963e15e25ac1d520f56781287989c56c3b  icon-asset-slicer-1.0.0.mexplug
+bc06f7ac0e40fc1d3a85dd86aec55cfef2140beff857eba0d159507f07c159d9  icon-asset-slicer-2.0.0.mexplug

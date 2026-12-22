@@ -1,6 +1,6 @@
-# Mac Explorer Plugins & Official Examples（API v3 · Wasm）
+# Mac Explorer Plugins & Official Examples（API v4 · A2UI v2 · Wasm）
 
-Mac Explorer 官方插件示例与实用插件合集，基于 [MacExplorer开放平台 · 开发文档](https://macexplorer.top/developers/docs) 与 `MacExplorer-PluginSDK-2.3.0`（Rust Guest SDK `macexplorer_plugin_sdk` v3.6.0）构建。所有插件编译为平台无关的 `wasm32-wasip1` 字节码，免签名公证，一次打包全架构通用（macOS Apple Silicon & Intel、Windows `x64` & `arm64`）。
+Mac Explorer 官方插件示例与实用插件合集，基于 [MacExplorer开放平台 · 开发文档](https://macexplorer.top/developers/docs) 与 `MacExplorer-PluginSDK-3.2.1`（Rust Guest SDK `macexplorer_plugin_sdk` v4.2.1，`apiVersion: 4` / `a2UiVersion: 2`，最低宿主 **Mac Explorer 2.0.46+**）构建。所有插件编译为平台无关的 `wasm32-wasip1` 字节码，免签名公证，一次打包全架构通用（macOS Apple Silicon & Intel、Windows `x64` & `arm64`）。
 
 - 官网：https://macexplorer.top/
 - 插件市场：https://macexplorer.top/developers/
@@ -14,11 +14,11 @@ Mac Explorer 官方插件示例与实用插件合集，基于 [MacExplorer开放
 ## 快速开始
 
 ```bash
-# 1. 下载官方 SDK v2.3.0（含 Rust Guest SDK v3.6.0 与 NativeAOT mexplug-pack）
+# 1. 下载官方 SDK v3.2.1（含 Rust Guest SDK v4.2.1 与 NativeAOT mexplug-pack 3.2.1）
 ./scripts/setup-sdk.sh
-# 本地已有压缩包时也可：./scripts/setup-sdk.sh --local /path/to/MacExplorer-PluginSDK-2.3.0.zip
+# 本地已有压缩包时也可：./scripts/setup-sdk.sh --local /path/to/MacExplorer-PluginSDK-3.2.1.zip
 
-# 2. 运行全部纯 Rust 单元测试（含 mock_host 离线测试）
+# 2. 运行全部纯 Rust 单元测试（含 validate_surface_v2 静态校验与 mock_host 离线测试）
 cargo test --workspace
 
 # 3. 编译并打包指定插件（不传参数则打包全部 20 款）
@@ -35,25 +35,27 @@ cargo test --workspace
 | A2UI 交互弹窗 | [`plugins/image-compare`](./plugins/image-compare) | 图片重叠对比 | A2UI 弹窗 Surface、零延迟 `compare_canvas`（拉帘/叠图/并排/像素差值/闪烁）、缩放平移与导出 |
 | A2UI 完整工作区 + CLI | [`plugins/svn-workspace`](./plugins/svn-workspace) | SVN 版本控制 | 侧栏扩展与角标、文件列表徽标、动态右键菜单、三栏工作区、`diff_viewer`、`process:exec` 受控命令行 |
 
+> 目前仓库 `plugins/` 下的 **全部 20 款插件** 均已升级为 **API v4 / A2UI v2**（`apiVersion: 4`）。剩余 10 款插件的完整迁移记录与验证报告见 [docs/sdk-v4-remaining-10-migration.md](./docs/sdk-v4-remaining-10-migration.md)。
+
 ## 实用插件合集（17 款）
 
 | 分类 | 插件目录 | 名称 | 核心功能 |
 | :--- | :--- | :--- | :--- |
 | 效率与开发 | [`dev-launcher`](./plugins/dev-launcher) | 开发项目启动器 | 轻量启动/重编译 C#/.NET、前端、Rust、Go、Java、Python、Swift、Flutter、C/C++ 与 Docker 项目，双层依赖体检即时报错 |
-| 隐私与安全 | `privacy-sanitizer` | 隐私脱敏卫士 | 图片清除 EXIF/GPS；日志/文档敏感信息自动打码 |
-| 隐私与安全 | `local-vault-encrypt` | 密信胶囊 | 图种隐身（藏进普通 PNG 封面图）与浏览器零依赖 HTML 离线自解压，兼容解密旧版 `.mevault` |
-| 效率与开发 | `repo-pack-for-ai` | AI 源码打包器 | 一键打包项目目录为带目录树与 Token 估算的 Markdown |
-| 效率与开发 | `folder-diff-compare` | 文件与目录找不同 | 双文件/双文件夹哈希递归对比与 Markdown 报告 |
+| 隐私与安全 | `privacy-sanitizer` | 隐私脱敏卫士 | 图片 EXIF 风险检测与清除；文本/日志前后 `diff_viewer` 打码对比、命中统计与自定义通配符规则 |
+| 隐私与安全 | `local-vault-encrypt` | 密信胶囊 | 双页签加密/解密、口令强度条、实时伪装封面画布与封签 QR 预览，兼容解密旧版 `.mevault` |
+| 效率与开发 | `repo-pack-for-ai` | AI 源码打包器 | 5 套忽略预设、可勾选文件清单、Token/体积预算与实时 Markdown/XML 预览 |
+| 效率与开发 | `folder-diff-compare` | 文件与目录找不同 | 分类计数筛选、可排序对比表、`diff_viewer` 并排/统一差异与 Markdown 报告 |
 | 视觉与画布 | `shot-beautifier` | 截图精装美化器 | 自动添加渐变背景、圆角阴影、macOS 窗口栏与水印 |
 | 视觉与画布 | `photo-grid-contact` | 九宫格切图与胶片联系表 | 九宫格/3:4 切图 + 读取 EXIF 拼胶片联系表 |
 | 视觉与画布 | `code-card-snap` | 代码与笔记颜值卡片 | 代码/Markdown 转带窗口样式与语法着色的分享长图 |
-| 视觉与画布 | `icon-asset-slicer` | 全套图标与表情包切图机 | 一键切出 macOS/iOS/Web Favicon/微信表情包全套尺寸 |
+| 视觉与画布 | `icon-asset-slicer` | 全套图标与表情包切图机 | 主色自动推荐底色、圆角/留白/方形裁剪实时合成与多尺寸网格预览（macOS/iOS/Web/微信） |
 | 文档与媒体 | `pdf-watermark-shield` | PDF 防泄密满屏水印 | PDF 拆页铺满斜向自定义防盗水印并合并回新 PDF |
-| 文档与媒体 | `video-contact-sheet` | 视频剧情缩略图墙 | 提取视频关键帧合成 3×3 / 4×4 预览墙 |
-| 网络与 AI | `quick-upload-link` | 图床与文件快传 | 可选压 WebP + 自定义 HTTP 上传并自动复制链接 |
-| 网络与 AI | `ai-pdf-assistant` | PDF 智能速读与翻译 | 提文字 + OpenAI 兼容接口摘要/合同体检/双语翻译 |
-| 网络与 AI | `ai-media-transcribe` | 音视频转字幕与纪要 | 抽音频 + Whisper 兼容转 `.srt` 字幕与会议纪要 |
-| 网络与 AI | `ai-image-helper` | 图片 AI 抠图与智能命名 | Remove.bg 兼容去背景 + 视觉大模型自动起名打标 |
+| 文档与媒体 | `video-contact-sheet` | 视频剧情缩略图墙 | 实时画布预览、自由行列（2–6）、调色/水印/时间码与多视频抽帧合成 |
+| 网络与 AI | `quick-upload-link` | 图床与文件快传 | 可选压 WebP + 自定义 HTTP 上传、可调色分享 QR、多格式一键复制与历史搜索 |
+| 网络与 AI | `ai-pdf-assistant` | PDF 智能速读与翻译 | 本地先验 OCR 原文 + 提示词预设 + Markdown 摘要/合同体检/双语翻译 |
+| 网络与 AI | `ai-media-transcribe` | 音视频转字幕与纪要 | 自动抽音 + Whisper 转写 + 纪要风格预设与 Markdown/SRT 双页签 |
+| 网络与 AI | `ai-image-helper` | 图片 AI 抠图与智能命名 | 抠图前后拉帘对比检查透明边缘 + 视觉大模型预设提示词起名打标 |
 | 交互式面板 | `cover-studio` | 封面排版工坊 | 双栏面板浏览封面模板、编辑标题并合成多比例封面 |
 | 交互式面板 | `folder-asset-picker` | 文件夹免费素材与图标下载器 | 双栏面板直连 Iconify 搜索矢量图标并批量下载到当前目录 |
 

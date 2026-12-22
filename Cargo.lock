@@ -45,26 +45,29 @@ dependencies = [
 
 [[package]]
 name = "ai_image_helper"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "base64",
  "macexplorer_plugin_sdk",
+ "serde",
  "serde_json",
 ]
 
 [[package]]
 name = "ai_media_transcribe"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "macexplorer_plugin_sdk",
+ "serde",
  "serde_json",
 ]
 
 [[package]]
 name = "ai_pdf_assistant"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "macexplorer_plugin_sdk",
+ "serde",
  "serde_json",
 ]
 
@@ -202,9 +205,10 @@ dependencies = [
 
 [[package]]
 name = "folder_diff_compare"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "macexplorer_plugin_sdk",
+ "serde",
  "serde_json",
 ]
 
@@ -260,7 +264,7 @@ dependencies = [
 
 [[package]]
 name = "icon_asset_slicer"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "macexplorer_plugin_sdk",
  "serde_json",
@@ -298,7 +302,7 @@ checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
 name = "local_vault_encrypt"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "aes-gcm",
  "base64",
@@ -313,7 +317,7 @@ dependencies = [
 
 [[package]]
 name = "macexplorer_plugin_sdk"
-version = "4.1.0"
+version = "4.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -381,7 +385,7 @@ dependencies = [
 
 [[package]]
 name = "privacy_sanitizer"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "macexplorer_plugin_sdk",
  "serde_json",
@@ -398,9 +402,10 @@ dependencies = [
 
 [[package]]
 name = "quick_upload_link"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "macexplorer_plugin_sdk",
+ "serde",
  "serde_json",
 ]
 
@@ -424,9 +429,10 @@ dependencies = [
 
 [[package]]
 name = "repo_pack_for_ai"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "macexplorer_plugin_sdk",
+ "serde",
  "serde_json",
 ]
 
@@ -554,12 +560,13 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "video_contact_sheet"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "crc32fast",
  "flate2",
  "gif",
  "macexplorer_plugin_sdk",
+ "serde",
  "serde_json",
 ]
 
