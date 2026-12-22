@@ -1,3 +1,3 @@
 # Mac Explorer Plugin Artifact Checksum
-4a2127774de8d90e0c34a1bc749b1e1bd00b8b9fe2d68dc984e94144080b9c55  image-compare-1.0.0.mexplug
-# mexplug-pack output: /Users/jiangxinji/.gemini/antigravity/brain/f3ca09c6-54dd-448b-87a5-930bd30f1b41/scratch/Mac-Explorer-Plugins/artifacts/image-compare/image-compare-1.0.0.mexplug (sha256: 4a2127774de8d90e0c34a1bc749b1e1bd00b8b9fe2d68dc984e94144080b9c55)
+f5e4605b814cdc181c72d7cb124e21839a1b0e1bc039c4fdf04a06a1d729c568  image-compare-2.0.2.mexplug
+# mexplug-pack output: /Users/jiangxinji/Documents/Mac-Explorer-Plugins/artifacts/image-compare/image-compare-2.0.2.mexplug (sha256: f5e4605b814cdc181c72d7cb124e21839a1b0e1bc039c4fdf04a06a1d729c568)

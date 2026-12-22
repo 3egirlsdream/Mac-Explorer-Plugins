@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SDK_VERSION="${SDK_VERSION:-2.3.0}"
+SDK_VERSION="${SDK_VERSION:-3.2.0}"
 SDK_TAG="sdk-v${SDK_VERSION}"
 VENDOR_DIR="${ROOT_DIR}/vendor"
 SDK_DIR="${VENDOR_DIR}/sdk"

@@ -101,7 +101,7 @@ dependencies = [
 
 [[package]]
 name = "code_card_snap"
-version = "1.0.2"
+version = "2.0.0"
 dependencies = [
  "macexplorer_plugin_sdk",
  "serde_json",
@@ -115,7 +115,7 @@ checksum = "3d7b894f5411737b7867f4827955924d7c254fc9f4d91a6aad6b097804b1018b"
 
 [[package]]
 name = "cover_studio"
-version = "1.0.0"
+version = "2.0.2"
 dependencies = [
  "macexplorer_plugin_sdk",
  "serde",
@@ -193,7 +193,7 @@ dependencies = [
 
 [[package]]
 name = "folder_asset_picker"
-version = "1.0.0"
+version = "2.0.2"
 dependencies = [
  "macexplorer_plugin_sdk",
  "serde",
@@ -268,7 +268,7 @@ dependencies = [
 
 [[package]]
 name = "image_compare_plugin"
-version = "1.0.0"
+version = "2.0.2"
 dependencies = [
  "macexplorer_plugin_sdk",
  "serde",
@@ -313,7 +313,7 @@ dependencies = [
 
 [[package]]
 name = "macexplorer_plugin_sdk"
-version = "3.6.0"
+version = "4.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -353,7 +353,7 @@ dependencies = [
 
 [[package]]
 name = "pdf_watermark_shield"
-version = "1.0.1"
+version = "2.0.0"
 dependencies = [
  "macexplorer_plugin_sdk",
  "serde_json",
@@ -361,7 +361,7 @@ dependencies = [
 
 [[package]]
 name = "photo_grid_contact"
-version = "1.0.0"
+version = "2.0.2"
 dependencies = [
  "macexplorer_plugin_sdk",
  "serde_json",
@@ -486,7 +486,7 @@ dependencies = [
 
 [[package]]
 name = "shot_beautifier"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "macexplorer_plugin_sdk",
  "serde_json",
@@ -506,7 +506,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "svn_workspace_plugin"
-version = "1.0.1"
+version = "2.0.2"
 dependencies = [
  "macexplorer_plugin_sdk",
  "serde",
@@ -571,7 +571,7 @@ checksum = "ccf3ec651a847eb01de73ccad15eb7d99f80485de043efb2f370cd654f4ea44b"
 
 [[package]]
 name = "wasm_simple_plugin"
-version = "2.0.0"
+version = "3.0.2"
 dependencies = [
  "macexplorer_plugin_sdk",
  "serde",

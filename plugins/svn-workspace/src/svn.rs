@@ -179,11 +179,12 @@ pub fn fetch_log(
     limit: usize,
 ) -> Result<Vec<SvnLogEntry>, SvnExecError> {
     let lim = limit.clamp(1, 200).to_string();
+    // Use HEAD:1 so commits made in this working copy appear immediately without waiting for `svn update`.
     let xml = match target {
         Some(path) if !path.is_empty() && path != "." => {
-            run_svn(&["log", "--xml", "-v", "-l", &lim, path], root, Some(30))?
+            run_svn(&["log", "-r", "HEAD:1", "--xml", "-v", "-l", &lim, path], root, Some(30))?
         }
-        _ => run_svn(&["log", "--xml", "-v", "-l", &lim], root, Some(30))?,
+        _ => run_svn(&["log", "-r", "HEAD:1", "--xml", "-v", "-l", &lim], root, Some(30))?,
     };
     Ok(parse_log_xml(&xml))
 }

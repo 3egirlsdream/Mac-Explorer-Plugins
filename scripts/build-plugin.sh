@@ -17,9 +17,10 @@ build_one() {
     exit 1
   fi
 
-  local entry version crate_name
+  local entry version crate_name icon_file
   entry="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["entry"])' "${plugin_dir}/plugin.json")"
   version="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "${plugin_dir}/plugin.json")"
+  icon_file="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("iconFile", ""))' "${plugin_dir}/plugin.json")"
   crate_name="${entry%.wasm}"
 
   echo "==> Building ${slug} (${crate_name})..."
@@ -30,7 +31,10 @@ build_one() {
   mkdir -p "${stage_dir}"
   cp "${ROOT_DIR}/target/wasm32-wasip1/release/${entry}" "${stage_dir}/${entry}"
   cp "${plugin_dir}/plugin.json" "${stage_dir}/plugin.json"
-  if [[ -f "${plugin_dir}/icon.png" ]]; then
+  if [[ -n "${icon_file}" && -f "${plugin_dir}/${icon_file}" ]]; then
+    mkdir -p "$(dirname "${stage_dir}/${icon_file}")"
+    cp "${plugin_dir}/${icon_file}" "${stage_dir}/${icon_file}"
+  elif [[ -f "${plugin_dir}/icon.png" ]]; then
     cp "${plugin_dir}/icon.png" "${stage_dir}/icon.png"
   fi
 

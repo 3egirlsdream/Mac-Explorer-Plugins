@@ -1,9 +1,9 @@
 [package]
 name = "svn_workspace_plugin"
-version = "1.0.1"
+version = "2.0.2"
 edition = "2021"
 license = "MIT"
-description = "MacExplorer A2UI showcase plugin: full SVN workspace, file badges, dynamic context menus, diff and history"
+description = "MacExplorer API v4 / A2UI v2 showcase plugin: full SVN workspace, file badges, dynamic context menus, diff and history"
 
 [lib]
 crate-type = ["cdylib"]

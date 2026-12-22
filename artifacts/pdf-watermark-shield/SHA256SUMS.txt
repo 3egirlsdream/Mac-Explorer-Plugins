@@ -1,3 +1,3 @@
 # Mac Explorer Plugin Artifact Checksum
-f6bfdbecc6a1b5e652e97ed30e0d243617d6385aa6729f0cdf657e3022e29c5b  pdf-watermark-shield-1.0.1.mexplug
-# mexplug-pack output: /Users/jiangxinji/Documents/Mac-Explorer-Plugins/artifacts/pdf-watermark-shield/pdf-watermark-shield-1.0.1.mexplug (sha256: f6bfdbecc6a1b5e652e97ed30e0d243617d6385aa6729f0cdf657e3022e29c5b)
+89a115492448ade627b71042ef817b099e347dcac5cc1758901f5457967a0259  pdf-watermark-shield-2.0.0.mexplug
+# mexplug-pack output: /Users/jiangxinji/Documents/Mac-Explorer-Plugins/artifacts/pdf-watermark-shield/pdf-watermark-shield-2.0.0.mexplug (sha256: 89a115492448ade627b71042ef817b099e347dcac5cc1758901f5457967a0259)

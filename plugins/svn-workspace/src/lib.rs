@@ -66,21 +66,22 @@ fn handle(action: &str, req_bytes: &[u8]) -> Result<Vec<u8>, String> {
             serde_json::to_vec(&res).map_err(|e| e.to_string())
         }
         "open_surface" => {
-            let req: PluginSurfaceEventRequest =
+            let req: PluginSurfaceV2EventRequest =
                 serde_json::from_slice(req_bytes).map_err(|e| e.to_string())?;
             let surface = open_surface(&req)?;
             serde_json::to_vec(&surface).map_err(|e| e.to_string())
         }
         "surface_event" => {
-            let req: PluginSurfaceEventRequest =
+            let req: PluginSurfaceV2EventRequest =
                 serde_json::from_slice(req_bytes).map_err(|e| e.to_string())?;
-            let upd = handle_surface_event(&req)?;
+            let upd = handle_surface_event_safe(&req);
             serde_json::to_vec(&upd).map_err(|e| e.to_string())
         }
         "prepare" => {
             let inv: PluginInvocation =
                 serde_json::from_slice(req_bytes).map_err(|e| e.to_string())?;
-            let dummy = PluginSurfaceEventRequest {
+            let dummy = PluginSurfaceV2EventRequest {
+                surface_version: A2UI_VERSION,
                 invocation: inv,
                 surface_id: "workspace".into(),
                 action_id: "open_surface".into(),
@@ -91,11 +92,8 @@ fn handle(action: &str, req_bytes: &[u8]) -> Result<Vec<u8>, String> {
                 form_values: None,
             };
             let surface = open_surface(&dummy)?;
-            serde_json::to_vec(&PluginPreparation {
-                surface: Some(surface),
-                ..Default::default()
-            })
-            .map_err(|e| e.to_string())
+            serde_json::to_vec(&PluginPreparation::with_surface_v2(surface))
+                .map_err(|e| e.to_string())
         }
         _ => Err(format!("Unsupported action: {action}")),
     }
@@ -373,18 +371,18 @@ fn load_dynamic_menu(req: &PluginDynamicMenuRequest) -> PluginDynamicMenuResult 
             icon: Some("undo".into()),
             enabled: has_revertable,
             kind: "action".into(),
-            confirm: Some(PluginConfirmModal {
-                title: "放弃 SVN 更改".into(),
-                message: format!(
-                    "确定要还原所选 {} 项的本地更改吗？此操作无法撤销。",
-                    targets.len()
-                ),
-                confirm_label: Some("放弃更改".into()),
-                cancel_label: Some("取消".into()),
-                destructive: true,
-                submit_action_id: "revert".into(),
-                payload: None,
-            }),
+            confirm: Some(
+                PluginConfirmModal::new(
+                    "放弃 SVN 更改",
+                    format!(
+                        "确定要还原所选 {} 项的本地更改吗？此操作无法撤销。",
+                        targets.len()
+                    ),
+                    "revert",
+                )
+                .labels("放弃更改", "取消")
+                .destructive(true),
+            ),
             ..Default::default()
         },
     ];
@@ -474,7 +472,7 @@ fn invoke_dynamic_menu(req: &PluginMenuInvokeRequest) -> PluginMenuInvokeResult 
             match fetch_diff(root, single) {
                 Ok(diff_text) => PluginMenuInvokeResult {
                     ok: true,
-                    open_surface: Some(build_diff_dialog(root, single, &diff_text)),
+                    open_surface_v2: Some(build_diff_dialog(root, single, &diff_text)),
                     ..Default::default()
                 },
                 Err(e) => PluginMenuInvokeResult {
@@ -493,7 +491,7 @@ fn invoke_dynamic_menu(req: &PluginMenuInvokeRequest) -> PluginMenuInvokeResult 
             match fetch_log(root, single, 40) {
                 Ok(entries) => PluginMenuInvokeResult {
                     ok: true,
-                    open_surface: Some(build_history_dialog(root, single, &entries)),
+                    open_surface_v2: Some(build_history_dialog(root, single, &entries)),
                     ..Default::default()
                 },
                 Err(e) => PluginMenuInvokeResult {
@@ -584,7 +582,7 @@ fn invoke_dynamic_menu(req: &PluginMenuInvokeRequest) -> PluginMenuInvokeResult 
 
 // ── Extension 4: Three-Pane SVN Workspace & Diff/History Surfaces ────────────
 
-fn open_surface(req: &PluginSurfaceEventRequest) -> Result<PluginSurfaceSchema, String> {
+fn open_surface(req: &PluginSurfaceV2EventRequest) -> Result<PluginSurfaceV2Schema, String> {
     let target_root = req.payload_str("repoRoot").map(|s| s.to_string());
     let target_file = req.payload_str("filePath").map(|s| s.to_string());
     if let Some(ref root) = target_root {
@@ -610,45 +608,59 @@ fn open_surface(req: &PluginSurfaceEventRequest) -> Result<PluginSurfaceSchema, 
         .filter(|s| !s.is_empty())
         .map(|s| s.to_string());
 
-    Ok(PluginSurfaceSchema {
-        surface_id: "workspace".into(),
-        title: "SVN 工作区".into(),
-        subtitle,
-        icon: Some("svn".into()),
-        presentation: "tab".into(),
-        width: 1180,
-        height: 760,
-        resizable: true,
-        refresh_interval_seconds: 0,
-        hide_header: true,
-        footer_left_key: Some("footerLeft".into()),
-        footer_right_key: Some("footerRight".into()),
-        footer_tone_key: Some("footerTone".into()),
-        header_actions: vec![],
-        status_text: None,
-        data_model: Some(dm),
-        root: Some(build_workspace_tree()),
-        ..Default::default()
-    })
+    let mut surface = PluginSurfaceV2Schema::new("workspace", "SVN 工作区")
+        .icon("svn")
+        .presentation("tab")
+        .size(1180, 760)
+        .min_size(720, 480)
+        .resizable(true)
+        .hide_header(true)
+        .footer_keys(Some("footerLeft"), Some("footerRight"), Some("footerTone"))
+        .data_map(dm)
+        .send_data_keys(&[
+            "repoFilter", "repoSearch", "middleTab", "selectedRepoRoot",
+            "selectedRepoBranch", "selectedChangePath", "selectedRevision",
+            "diffMode", "historySearch", "historyFileFilter", "historyLimit",
+            "checkedPaths", "commitMessage", "scanRoot", "scanChecked",
+            "scanItems", "historyRepoRoot", "historyTarget", "isBusy",
+        ])
+        .shortcuts(vec![
+            PluginSurfaceShortcut::local("D1", vec![PluginLocalAction::set("middleTab", json!("changes"))]),
+            PluginSurfaceShortcut::local("D2", vec![PluginLocalAction::set("middleTab", json!("history"))]),
+            PluginSurfaceShortcut::action("r", "refresh"),
+        ])
+        .root(build_workspace_tree());
+    if let Some(sub) = subtitle {
+        surface = surface.subtitle(sub);
+    }
+    Ok(surface)
 }
 
-fn build_workspace_tree() -> PluginUiNode {
+fn build_workspace_tree() -> PluginUiV2Node {
     // ── Left Pane: Managed SVN Working Copies (matches GitWorkspaceView left pane) ──
-    let left_header = ui::pane_header(vec![ui::grid(
+    let left_header = ui_v2::pane_header(vec![ui_v2::grid(
         Some("*,Auto"),
         None,
         vec![
-            ui::text("")
+            ui_v2::text("")
                 .col(0)
-                .prop("fontSize", json!(13))
-                .prop("bold", json!(true))
-                .bind("text", PluginUiBinding::path("repoCountText")),
-            ui::row(
+                .font_size(13.0)
+                .font_weight("semibold")
+                .bind("text", PluginUiV2Binding::path("repoCountText")),
+            ui_v2::row(
                 2.0,
                 vec![
-                    ui::icon_button("refresh", "刷新全部工作副本", "refresh"),
-                    ui::icon_button("down", "全部更新 (SVN Update)", "update_all"),
-                    ui::icon_button("plus", "扫描并添加 SVN 工作副本", "open_scan_dialog"),
+                    ui_v2::icon_button("refresh", "刷新全部工作副本", "refresh"),
+                    ui_v2::icon_button("down", "全部更新 (SVN Update)", "update_all")
+                        .enabled(PluginUiV2Binding::path("isBusy").not())
+                        .local_on(
+                            "click",
+                            vec![
+                                PluginLocalAction::set("isBusy", json!(true)),
+                                PluginLocalAction::set("activeAction", json!("update_all")),
+                            ],
+                        ),
+                    ui_v2::icon_button("plus", "扫描并添加 SVN 工作副本", "open_scan_dialog"),
                 ],
             )
             .col(1),
@@ -657,17 +669,17 @@ fn build_workspace_tree() -> PluginUiNode {
     .prop("border", json!(false))
     .padding("12,10,8,6");
 
-    let left_search = ui::column(
+    let left_search = ui_v2::column(
         0.0,
-        vec![ui::search_input("搜索工作副本或分支…", "repoSearch")
+        vec![ui_v2::search_input("搜索工作副本或分支…", "repoSearch")
             .id("repo_search")
             .on("change", "filter_repos")],
     )
     .padding("10,2,10,8");
 
-    let left_filter = ui::column(
+    let left_filter = ui_v2::column(
         0.0,
-        vec![ui::segmented_stretch(
+        vec![ui_v2::segmented_stretch(
             vec![
                 ui_option("all", "全部"),
                 ui_option("dirty", "有变更"),
@@ -680,7 +692,7 @@ fn build_workspace_tree() -> PluginUiNode {
     )
     .padding("10,0,10,6");
 
-    let repo_list = ui::list(
+    let repo_list = ui_v2::list(
         "repoItems",
         "selectedRepoRoot",
         "尚未添加工作副本\n点击右上角「+」添加或扫描目录",
@@ -697,7 +709,7 @@ fn build_workspace_tree() -> PluginUiNode {
         ctx_action("repo_remove", "从列表移除"),
     ]);
 
-    let left_pane = ui::pane(vec![ui::grid(
+    let left_pane = ui_v2::pane(vec![ui_v2::grid(
         None,
         Some("Auto,Auto,Auto,*"),
         vec![
@@ -708,49 +720,73 @@ fn build_workspace_tree() -> PluginUiNode {
         ],
     )]);
 
-    // ── Middle Pane: Active Repo Header + Changes / History OR Clean Empty State ──
-    let repo_header = ui::pane_header(vec![ui::column(
+    // ── Middle Pane: Active Repo Header + Changes / History Tabs OR Clean Empty State ──
+    let repo_header = ui_v2::pane_header(vec![ui_v2::column(
         8.0,
         vec![
-            ui::grid(
+            ui_v2::grid(
                 Some("*,Auto,Auto"),
                 None,
                 vec![
-                    ui::text_variant("", "title")
+                    ui_v2::text_variant("", "title")
                         .col(0)
-                        .bind("text", PluginUiBinding::path("selectedRepoName")),
-                    ui::badge_chip("", Some("git"))
+                        .bind("text", PluginUiV2Binding::path("selectedRepoName")),
+                    ui_v2::badge_chip("", Some("git"))
                         .col(1)
-                        .bind("text", PluginUiBinding::path("selectedRepoBranch")),
-                    ui::badge_chip("", None)
+                        .bind("text", PluginUiV2Binding::path("selectedRepoBranch")),
+                    ui_v2::badge_chip("", None)
                         .col(2)
-                        .visible(PluginUiBinding::path("selectedRepoRevision"))
-                        .bind("text", PluginUiBinding::path("selectedRepoRevision")),
+                        .visible(PluginUiV2Binding::not_empty("selectedRepoRevision"))
+                        .bind("text", PluginUiV2Binding::path("selectedRepoRevision")),
                 ],
             )
             .col_spacing(6.0),
-            ui::grid(
+            ui_v2::grid(
                 Some("*,Auto"),
                 None,
                 vec![
-                    ui::row(
+                    ui_v2::row(
                         4.0,
                         vec![
-                            ui::button("更新", "ghost", "update_repo")
+                            ui_v2::button("更新", "ghost", "update_repo")
                                 .icon("down")
-                                .tooltip("更新工作副本 (SVN Update)"),
-                            ui::button("清理", "ghost", "cleanup_repo")
+                                .tooltip("更新工作副本 (SVN Update)")
+                                .bind(
+                                    "label",
+                                    PluginUiV2Binding::expr("activeAction == 'update' ? '更新中…' : '更新'"),
+                                )
+                                .enabled(PluginUiV2Binding::path("isBusy").not())
+                                .local_on(
+                                    "click",
+                                    vec![
+                                        PluginLocalAction::set("isBusy", json!(true)),
+                                        PluginLocalAction::set("activeAction", json!("update")),
+                                    ],
+                                ),
+                            ui_v2::button("清理", "ghost", "cleanup_repo")
                                 .icon("refresh")
-                                .tooltip("清理工作副本锁定 (SVN Cleanup)"),
+                                .tooltip("清理工作副本锁定 (SVN Cleanup)")
+                                .bind(
+                                    "label",
+                                    PluginUiV2Binding::expr("activeAction == 'cleanup' ? '清理中…' : '清理'"),
+                                )
+                                .enabled(PluginUiV2Binding::path("isBusy").not())
+                                .local_on(
+                                    "click",
+                                    vec![
+                                        PluginLocalAction::set("isBusy", json!(true)),
+                                        PluginLocalAction::set("activeAction", json!("cleanup")),
+                                    ],
+                                ),
                         ],
                     )
                     .col(0),
-                    ui::row(
+                    ui_v2::row(
                         2.0,
                         vec![
-                            ui::icon_button("refresh", "刷新当前工作副本", "refresh"),
-                            ui::icon_button("folder", "在文件中打开", "open_repo_folder"),
-                            ui::icon_button("terminal", "在终端中打开", "open_repo_terminal"),
+                            ui_v2::icon_button("refresh", "刷新当前工作副本", "refresh"),
+                            ui_v2::icon_button("folder", "在文件中打开", "open_repo_folder"),
+                            ui_v2::icon_button("terminal", "在终端中打开", "open_repo_terminal"),
                         ],
                     )
                     .col(1),
@@ -760,63 +796,52 @@ fn build_workspace_tree() -> PluginUiNode {
     )])
     .padding("12,10,12,8");
 
-    let svn_missing_banner = ui::banner(
+    let svn_missing_banner = ui_v2::banner(
         "warning",
         "未检测到 svn 命令行工具",
         "请安装 Subversion（macOS 可执行 `brew install svn`，Windows 可安装 TortoiseSVN / SlikSvn），或点击下方按钮指定 svn 路径。",
     )
-    .bind("message", PluginUiBinding::path("svnMissingMessage"))
+    .bind("message", PluginUiV2Binding::path("svnMissingMessage"))
     .margin("10,8,10,0")
-    .visible(PluginUiBinding::path("svnMissing"))
-    .children(vec![ui::button(
+    .visible(PluginUiV2Binding::path("svnMissing"))
+    .children(vec![ui_v2::button(
         "配置 svn 路径",
         "secondary",
         "open_svn_settings",
     )]);
 
-    let conflict_banner = ui::banner("danger", "工作副本存在冲突", "")
+    let conflict_banner = ui_v2::banner("danger", "工作副本存在冲突", "")
         .margin("10,8,10,0")
-        .bind("message", PluginUiBinding::path("conflictMessage"))
-        .visible(PluginUiBinding::path("hasConflicts"))
+        .bind("message", PluginUiV2Binding::path("conflictMessage"))
+        .visible(PluginUiV2Binding::path("hasConflicts"))
         .children(vec![
-            ui::button("打开终端处理", "secondary", "open_repo_terminal"),
-            ui::button("刷新状态", "secondary", "refresh"),
+            ui_v2::button("打开终端处理", "secondary", "open_repo_terminal"),
+            ui_v2::button("刷新状态", "secondary", "refresh"),
         ]);
 
-    let error_banner = ui::banner("danger", "SVN 操作提示", "")
+    let error_banner = ui_v2::banner("danger", "SVN 操作提示", "")
         .margin("10,8,10,0")
-        .bind("message", PluginUiBinding::path("repoError"))
-        .visible(PluginUiBinding::path("hasRepoError"));
+        .bind("message", PluginUiV2Binding::path("repoError"))
+        .visible(PluginUiV2Binding::path("hasRepoError"));
 
-    let mode_tabs = ui::column(
-        0.0,
-        vec![ui::segmented_stretch(
-            vec![ui_option("changes", "变更"), ui_option("history", "历史")],
-            "middleTab",
-        )
-        .id("middle_tab")
-        .on("change", "switch_tab")],
-    )
-    .padding("10,8,10,4");
-
-    // Changes Tab Body (strictly visible ONLY when hasSelectedRepo && middleTab == "changes")
-    let changes_body = ui::grid(
+    // Changes Tab Body (preserves uncommitted 1.0.2 compact spacing!)
+    let changes_body = ui_v2::grid(
         None,
         Some("Auto,*,Auto"),
         vec![
-            ui::grid(
+            ui_v2::grid(
                 Some("*,Auto"),
                 None,
                 vec![
-                    ui::text_variant("", "caption")
+                    ui_v2::text_variant("", "caption")
                         .col(0)
-                        .bind("text", PluginUiBinding::path("changesSummary")),
-                    ui::button("全选/反选", "ghost", "toggle_all_checks").col(1),
+                        .bind("text", PluginUiV2Binding::path("changesSummary")),
+                    ui_v2::button("全选/反选", "ghost", "toggle_all_checks").col(1),
                 ],
             )
             .row(0)
-            .padding("12,2,8,2"),
-            ui::list(
+            .padding("10,0,6,0"),
+            ui_v2::list(
                 "changeItems",
                 "selectedChangePath",
                 "工作副本很干净，没有未提交的更改",
@@ -824,6 +849,8 @@ fn build_workspace_tree() -> PluginUiNode {
             .id("changes_list")
             .row(1)
             .variant("files")
+            .prop("spacing", json!(1))
+            .prop("padding", json!("6,0"))
             .checkable(true)
             .collapsible_groups(true)
             .on("select", "select_change")
@@ -836,22 +863,41 @@ fn build_workspace_tree() -> PluginUiNode {
                 ctx_action("ctx_file_history", "查看文件历史"),
                 ctx_action("ctx_copy_path", "复制相对路径"),
             ]),
-            ui::pane_footer(vec![ui::column(
+            ui_v2::pane_footer(vec![ui_v2::column(
                 8.0,
                 vec![
-                    ui::commit_input("输入提交说明…（⌘+Enter 提交）", 62.0, "commitMessage")
+                    ui_v2::commit_input(
+                        match current_host_platform().as_deref() {
+                            Some("windows") => "输入提交说明…（Ctrl+Enter 提交）",
+                            _ => "输入提交说明…（⌘+Enter 提交）",
+                        },
+                        62.0,
+                        "commitMessage",
+                    )
                         .id("commit_msg")
                         .on("submit", "commit"),
-                    ui::grid(
+                    ui_v2::grid(
                         Some("*,Auto"),
                         None,
                         vec![
-                            ui::text_variant("", "caption")
+                            ui_v2::text_variant("", "caption")
                                 .col(0)
-                                .bind("text", PluginUiBinding::path("checkedSummary")),
-                            ui::button("提交 (Commit)", "primary", "commit")
+                                .bind("text", PluginUiV2Binding::path("checkedSummary")),
+                            ui_v2::button("提交 (Commit)", "primary", "commit")
                                 .col(1)
-                                .icon("up"),
+                                .icon("up")
+                                .bind(
+                                    "label",
+                                    PluginUiV2Binding::expr("activeAction == 'commit' ? '提交中…' : '提交 (Commit)'"),
+                                )
+                                .enabled(PluginUiV2Binding::path("isBusy").not())
+                                .local_on(
+                                    "click",
+                                    vec![
+                                        PluginLocalAction::set("isBusy", json!(true)),
+                                        PluginLocalAction::set("activeAction", json!("commit")),
+                                    ],
+                                ),
                         ],
                     )
                     .col_spacing(8.0),
@@ -860,110 +906,115 @@ fn build_workspace_tree() -> PluginUiNode {
             .row(2),
         ],
     )
-    .visible(PluginUiBinding::all(vec![
-        PluginUiBinding::path("hasSelectedRepo"),
-        PluginUiBinding::equals("middleTab", json!("changes")),
-    ]));
+    .tab("changes", "变更");
 
-    // History Tab Body (strictly visible ONLY when hasSelectedRepo && middleTab == "history")
-    let history_body = ui::grid(
+    // History Tab Body with collapsible expander + sortable table for commit files
+    let commit_files_table = ui_v2::table(
+        "commitFileItems",
+        "selectedCommitFile",
+        vec![
+            table_column("badge", "状态", "52", true, "center"),
+            table_column("title", "文件", "160", true, "left"),
+            table_column("detail", "目录", "*", true, "left"),
+        ],
+    )
+    .id("commit_files_table")
+    .max_height(150.0)
+    .on("select", "select_commit_file");
+
+    let history_body = ui_v2::grid(
         None,
         Some("Auto,Auto,*,Auto"),
         vec![
-            ui::row(
+            ui_v2::row(
                 6.0,
                 vec![
-                    ui::badge("", "accent").bind("text", PluginUiBinding::path("historyScopeText")),
-                    ui::icon_button("close", "清除单文件筛选", "clear_file_history"),
+                    ui_v2::badge("", "accent").bind("text", PluginUiV2Binding::path("historyScopeText")),
+                    ui_v2::icon_button("close", "清除单文件筛选", "clear_file_history"),
                 ],
             )
             .row(0)
             .padding("10,4,10,0")
-            .visible(PluginUiBinding::path("hasFileHistoryFilter")),
-            ui::column(
+            .visible(PluginUiV2Binding::path("hasFileHistoryFilter")),
+            ui_v2::column(
                 0.0,
-                vec![ui::search_input("搜索提交说明、作者或版本号…", "historySearch")
+                vec![ui_v2::search_input("搜索提交说明、作者或版本号…", "historySearch")
                     .id("history_search")
                     .on("change", "search_history")],
             )
             .row(1)
             .padding("10,4,10,4"),
-            ui::list("historyItems", "selectedRevision", "暂无提交记录")
+            ui_v2::list("historyItems", "selectedRevision", "暂无提交记录")
                 .id("history_list")
                 .row(2)
                 .variant("history")
                 .on("select", "select_commit")
                 .on("load_more", "load_more_history"),
-            ui::pane_footer(vec![ui::column(
-                4.0,
-                vec![
-                    ui::text_variant("本次提交变更的文件", "caption"),
-                    ui::list("commitFileItems", "selectedCommitFile", "")
-                        .id("commit_files_list")
-                        .variant("files")
-                        .max_height(150.0)
-                        .on("select", "select_commit_file"),
-                ],
+            ui_v2::pane_footer(vec![ui_v2::expander(
+                "本次提交变更的文件",
+                true,
+                vec![commit_files_table],
             )])
             .row(3)
             .padding("6,6,6,4")
-            .visible(PluginUiBinding::path("hasCommitFiles")),
+            .visible(PluginUiV2Binding::path("hasCommitFiles")),
         ],
     )
-    .visible(PluginUiBinding::all(vec![
-        PluginUiBinding::path("hasSelectedRepo"),
-        PluginUiBinding::equals("middleTab", json!("history")),
-    ]));
+    .tab("history", "历史");
 
-    let active_repo_view = ui::grid(
+    let middle_tabs = ui_v2::tabs("middleTab", vec![changes_body, history_body])
+        .id("middle_tabs")
+        .local_on("change", vec![PluginLocalAction::set_from("middleTab", "$value")])
+        .on("change", "switch_tab");
+
+    let active_repo_view = ui_v2::grid(
         None,
-        Some("Auto,Auto,Auto,*"),
+        Some("Auto,Auto,*"),
         vec![
             repo_header.row(0),
-            ui::column(0.0, vec![svn_missing_banner.clone(), conflict_banner, error_banner])
+            ui_v2::column(0.0, vec![svn_missing_banner.clone(), conflict_banner, error_banner])
                 .row(1),
-            mode_tabs.row(2),
-            ui::overlay(vec![changes_body, history_body]).row(3),
+            middle_tabs.row(2),
         ],
     )
-    .visible(PluginUiBinding::path("hasSelectedRepo"));
+    .visible(PluginUiV2Binding::path("hasSelectedRepo"));
 
-    let middle_empty = ui::grid(
+    let middle_empty = ui_v2::grid(
         None,
         Some("Auto,*"),
         vec![
             svn_missing_banner.row(0),
-            ui::empty_state(
+            ui_v2::empty_state(
                 "svn",
                 "选择或添加 SVN 工作副本",
                 "支持同时管理多个本地 SVN 工作副本，实时查看变更状态、双栏 Diff 差异与提交历史。",
             )
             .row(1)
             .children(vec![
-                ui::button("扫描并添加工作副本", "primary", "open_scan_dialog").icon("plus"),
-                ui::button("手动选择单个目录", "secondary", "add_repo").icon("folder"),
+                ui_v2::button("扫描并添加工作副本", "primary", "open_scan_dialog").icon("plus"),
+                ui_v2::button("手动选择单个目录", "secondary", "add_repo").icon("folder"),
             ]),
         ],
     )
-    .visible(PluginUiBinding::path("hasSelectedRepo").not());
+    .visible(PluginUiV2Binding::path("hasSelectedRepo").not());
 
-    let middle_pane = ui::pane(vec![ui::overlay(vec![active_repo_view, middle_empty])]);
+    let middle_pane = ui_v2::pane(vec![ui_v2::overlay(vec![active_repo_view, middle_empty])]);
 
     // ── Right Pane: Built-in Dual-Pane / Unified Diff Preview (matches Git diff pane) ──
-    let diff_header = ui::pane_header(vec![ui::grid(
+    let diff_header = ui_v2::pane_header(vec![ui_v2::grid(
         Some("Auto,*,Auto"),
         None,
         vec![
-            ui::badge("", "neutral")
+            ui_v2::badge("", "neutral")
                 .col(0)
                 .variant("status")
-                .visible(PluginUiBinding::path("hasDiffBadge"))
-                .bind("text", PluginUiBinding::path("diffBadge"))
-                .bind("tone", PluginUiBinding::path("diffBadgeTone")),
-            ui::text_variant("差异预览", "mono")
+                .visible(PluginUiV2Binding::path("hasDiffBadge"))
+                .bind("text", PluginUiV2Binding::path("diffBadge"))
+                .bind("tone", PluginUiV2Binding::path("diffBadgeTone")),
+            ui_v2::text_variant("差异预览", "mono")
                 .col(1)
-                .bind("text", PluginUiBinding::path("diffTitle")),
-            ui::segmented(
+                .bind("text", PluginUiV2Binding::path("diffTitle")),
+            ui_v2::segmented(
                 vec![ui_option("split", "双栏"), ui_option("unified", "统一")],
                 "diffMode",
             )
@@ -972,54 +1023,51 @@ fn build_workspace_tree() -> PluginUiNode {
     )
     .col_spacing(8.0)])
     .padding("12,7")
-    .prop("minHeight", json!(44));
+    .min_height(44.0);
 
-    let diff_viewer = ui::diff_viewer(
+    let diff_viewer = ui_v2::diff_viewer(
         "diffText",
-        PluginUiBinding::equals("diffMode", json!("unified")),
+        PluginUiV2Binding::equals("diffMode", json!("unified")),
         "在中间列表选择一个变更文件或历史提交以查看差异",
     )
     .id("svn_diff_view");
 
-    let right_pane = ui::pane(vec![ui::grid(
+    let right_pane = ui_v2::pane(vec![ui_v2::grid(
         None,
         Some("Auto,*"),
         vec![diff_header.row(0), diff_viewer.row(1)],
     )]);
 
-    ui::workspace_split(
+    ui_v2::workspace_split(
         &["244", "324", "*"],
         &[190.0, 260.0, 280.0],
         vec![left_pane, middle_pane, right_pane],
     )
 }
 
-fn build_diff_dialog(root: &str, target: Option<&str>, diff_text: &str) -> PluginSurfaceSchema {
+fn build_diff_dialog(root: &str, target: Option<&str>, diff_text: &str) -> PluginSurfaceV2Schema {
     let mut dm = BTreeMap::new();
     dm.insert("diffText".into(), json!(diff_text));
     dm.insert("diffMode".into(), json!("split"));
 
     let label = target.unwrap_or(root);
-    PluginSurfaceSchema {
-        surface_id: "svn-diff".into(),
-        title: "SVN 差异对比".into(),
-        subtitle: Some(label.to_string()),
-        icon: Some("diff".into()),
-        presentation: "dialog".into(),
-        width: 960,
-        height: 660,
-        resizable: true,
-        data_model: Some(dm),
-        root: Some(ui::pane(vec![ui::grid(
+    PluginSurfaceV2Schema::new("svn-diff", "SVN 差异对比")
+        .subtitle(label)
+        .icon("diff")
+        .presentation("dialog")
+        .size(960, 660)
+        .resizable(true)
+        .data_map(dm)
+        .root(ui_v2::pane(vec![ui_v2::grid(
             None,
             Some("Auto,*"),
             vec![
-                ui::pane_header(vec![ui::grid(
+                ui_v2::pane_header(vec![ui_v2::grid(
                     Some("*,Auto"),
                     None,
                     vec![
-                        ui::text_variant(label, "mono").col(0),
-                        ui::segmented(
+                        ui_v2::text_variant(label, "mono").col(0),
+                        ui_v2::segmented(
                             vec![ui_option("split", "双栏"), ui_option("unified", "统一")],
                             "diffMode",
                         )
@@ -1028,23 +1076,21 @@ fn build_diff_dialog(root: &str, target: Option<&str>, diff_text: &str) -> Plugi
                 )])
                 .row(0)
                 .padding("12,7"),
-                ui::diff_viewer(
+                ui_v2::diff_viewer(
                     "diffText",
-                    PluginUiBinding::equals("diffMode", json!("unified")),
+                    PluginUiV2Binding::equals("diffMode", json!("unified")),
                     "没有可显示的文本差异（可能是新增文件或二进制文件）。",
                 )
                 .row(1),
             ],
-        )])),
-        ..Default::default()
-    }
+        )]))
 }
 
 fn build_history_dialog(
     root: &str,
     target: Option<&str>,
     entries: &[SvnLogEntry],
-) -> PluginSurfaceSchema {
+) -> PluginSurfaceV2Schema {
     let mut dm = BTreeMap::new();
     dm.insert("historyRepoRoot".into(), json!(root));
     dm.insert("historyTarget".into(), json!(target.unwrap_or("")));
@@ -1059,31 +1105,28 @@ fn build_history_dialog(
     dm.insert("selectedRevision".into(), json!(first_rev));
     dm.insert("diffText".into(), json!(initial_diff));
 
-    PluginSurfaceSchema {
-        surface_id: "svn-history".into(),
-        title: "SVN 提交历史".into(),
-        subtitle: Some(target.unwrap_or(root).to_string()),
-        icon: Some("history".into()),
-        presentation: "dialog".into(),
-        width: 1020,
-        height: 680,
-        resizable: true,
-        data_model: Some(dm),
-        root: Some(ui::workspace_split(
+    PluginSurfaceV2Schema::new("svn-history", "SVN 提交历史")
+        .subtitle(target.unwrap_or(root))
+        .icon("history")
+        .presentation("dialog")
+        .size(1020, 680)
+        .resizable(true)
+        .data_map(dm)
+        .root(ui_v2::workspace_split(
             &["320", "*"],
             &[240.0, 320.0],
             vec![
-                ui::pane(vec![ui::list("historyItems", "selectedRevision", "暂无提交记录")
+                ui_v2::pane(vec![ui_v2::list("historyItems", "selectedRevision", "暂无提交记录")
                     .id("dlg_history_list")
                     .variant("history")
                     .on("select", "dialog_select_commit")]),
-                ui::pane(vec![ui::grid(
+                ui_v2::pane(vec![ui_v2::grid(
                     None,
                     Some("Auto,*"),
                     vec![
-                        ui::pane_header(vec![ui::row(
+                        ui_v2::pane_header(vec![ui_v2::row(
                             0.0,
-                            vec![ui::segmented(
+                            vec![ui_v2::segmented(
                                 vec![ui_option("split", "双栏"), ui_option("unified", "统一")],
                                 "diffMode",
                             )],
@@ -1091,21 +1134,19 @@ fn build_history_dialog(
                         .align_h("right")])
                         .row(0)
                         .padding("12,7"),
-                        ui::diff_viewer(
+                        ui_v2::diff_viewer(
                             "diffText",
-                            PluginUiBinding::equals("diffMode", json!("unified")),
+                            PluginUiV2Binding::equals("diffMode", json!("unified")),
                             "选择一个提交查看差异",
                         )
                         .row(1),
                     ],
                 )]),
             ],
-        )),
-        ..Default::default()
-    }
+        ))
 }
 
-fn build_scan_repos_dialog() -> PluginSurfaceSchema {
+fn build_scan_repos_dialog() -> PluginSurfaceV2Schema {
     let mut dm = BTreeMap::new();
     dm.insert("scanRoot".into(), json!(""));
     dm.insert("scanItems".into(), json!([]));
@@ -1117,42 +1158,42 @@ fn build_scan_repos_dialog() -> PluginSurfaceSchema {
     dm.insert("hasScanSelection".into(), json!(false));
     dm.insert("addScanButtonText".into(), json!("添加选中工作副本 (0)"));
 
-    let top_row = ui::pane_header(vec![ui::grid(
+    let top_row = ui_v2::pane_header(vec![ui_v2::grid(
         Some("Auto,*,Auto,Auto"),
         None,
         vec![
-            ui::text("扫描文件夹").col(0),
-            ui::text_input("点击右侧「选择…」指定目录", "scanRoot")
+            ui_v2::text("扫描文件夹").col(0),
+            ui_v2::text_input("点击右侧「选择…」指定目录", "scanRoot")
                 .id("scan_root_input")
                 .col(1),
-            ui::button("选择…", "secondary", "pick_scan_dir").col(2),
-            ui::button("重新扫描", "secondary", "rescan_dir")
+            ui_v2::button("选择…", "secondary", "pick_scan_dir").col(2),
+            ui_v2::button("重新扫描", "secondary", "rescan_dir")
                 .col(3)
-                .enabled(PluginUiBinding::path("scanRoot")),
+                .enabled(PluginUiV2Binding::not_empty("scanRoot")),
         ],
     )
     .col_spacing(8.0)])
     .prop("border", json!(false))
     .padding("16,12,16,8");
 
-    let summary_row = ui::grid(
+    let summary_row = ui_v2::grid(
         Some("*,Auto"),
         None,
         vec![
-            ui::text_variant("", "muted")
+            ui_v2::text_variant("", "muted")
                 .col(0)
-                .bind("text", PluginUiBinding::path("scanSummary")),
-            ui::button("取消全选", "ghost", "toggle_scan_all")
+                .bind("text", PluginUiV2Binding::path("scanSummary")),
+            ui_v2::button("取消全选", "ghost", "toggle_scan_all")
                 .col(1)
-                .visible(PluginUiBinding::path("hasScanCandidates"))
-                .bind("label", PluginUiBinding::path("toggleScanAllText")),
+                .visible(PluginUiV2Binding::path("hasScanCandidates"))
+                .bind("label", PluginUiV2Binding::path("toggleScanAllText")),
         ],
     )
     .padding("16,4,16,6");
 
-    let list_box = ui::column(
+    let list_box = ui_v2::column(
         0.0,
-        vec![ui::list(
+        vec![ui_v2::list(
             "scanItems",
             "scanSelected",
             "尚未扫描到新的 SVN 工作副本，点击右上角「选择…」开始扫描，或左下角手动添加。",
@@ -1161,38 +1202,34 @@ fn build_scan_repos_dialog() -> PluginSurfaceSchema {
         .checkable(true)
         .on("check", "toggle_scan_check")],
     )
-    .prop("background", json!("SurfaceMutedBrush"))
-    .prop("cornerRadius", json!(10))
+    .bg("SurfaceMutedBrush")
+    .radius(10.0)
     .padding("6")
     .margin("16,0,16,12");
 
-    let footer = ui::pane_footer(vec![ui::grid(
+    let footer = ui_v2::pane_footer(vec![ui_v2::grid(
         Some("Auto,*,Auto,Auto"),
         None,
         vec![
-            ui::button("手动添加工作副本", "secondary", "manual_add_repo").col(0),
-            ui::spacer(8.0, 1.0).col(1),
-            ui::button("取消", "secondary", "cancel_scan").col(2),
-            ui::button("添加选中工作副本 (0)", "primary", "confirm_add_scanned")
+            ui_v2::button("手动添加工作副本", "secondary", "manual_add_repo").col(0),
+            ui_v2::spacer(8.0, 1.0).col(1),
+            ui_v2::button("取消", "secondary", "cancel_scan").col(2),
+            ui_v2::button("添加选中工作副本 (0)", "primary", "confirm_add_scanned")
                 .col(3)
-                .enabled(PluginUiBinding::path("hasScanSelection"))
-                .bind("label", PluginUiBinding::path("addScanButtonText")),
+                .enabled(PluginUiV2Binding::path("hasScanSelection"))
+                .bind("label", PluginUiV2Binding::path("addScanButtonText")),
         ],
     )
     .col_spacing(8.0)])
     .padding("16,10");
 
-    PluginSurfaceSchema {
-        surface_id: "svn-scan-repos".into(),
-        title: "扫描并添加 SVN 工作副本".into(),
-        subtitle: None,
-        icon: Some("svn".into()),
-        presentation: "dialog".into(),
-        width: 620,
-        height: 480,
-        resizable: true,
-        data_model: Some(dm),
-        root: Some(ui::pane(vec![ui::grid(
+    PluginSurfaceV2Schema::new("svn-scan-repos", "扫描并添加 SVN 工作副本")
+        .icon("svn")
+        .presentation("dialog")
+        .size(620, 480)
+        .resizable(true)
+        .data_map(dm)
+        .root(ui_v2::pane(vec![ui_v2::grid(
             None,
             Some("Auto,Auto,*,Auto"),
             vec![
@@ -1202,9 +1239,7 @@ fn build_scan_repos_dialog() -> PluginSurfaceSchema {
                 footer.row(3),
             ],
         )
-        .row_spacing(0.0)])),
-        ..Default::default()
-    }
+        .row_spacing(0.0)]))
 }
 
 fn build_scan_patch(parent: &str, checked_override: Option<&BTreeSet<String>>) -> BTreeMap<String, Value> {
@@ -1279,47 +1314,60 @@ fn build_scan_patch(parent: &str, checked_override: Option<&BTreeSet<String>>) -
 
 // ── Workspace Event Handling ─────────────────────────────────────────────────
 
-fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSurfaceUpdate, String> {
+fn handle_surface_event_safe(req: &PluginSurfaceV2EventRequest) -> PluginSurfaceV2Update {
+    match handle_surface_event(req) {
+        Ok(mut upd) => {
+            upd.a2_ui_version = A2UI_VERSION;
+            let patch = upd.patch_data.get_or_insert_with(BTreeMap::new);
+            patch.entry("isBusy".into()).or_insert_with(|| json!(false));
+            patch.entry("activeAction".into()).or_insert_with(|| json!(""));
+            upd
+        }
+        Err(err) => SurfaceV2Patch::new()
+            .set("isBusy", json!(false))
+            .set("activeAction", json!(""))
+            .set("repoError", json!(err.clone()))
+            .set("hasRepoError", json!(true))
+            .toast(err, "error")
+            .build(),
+    }
+}
+
+fn handle_surface_event(req: &PluginSurfaceV2EventRequest) -> Result<PluginSurfaceV2Update, String> {
     if req.action_id == "dialog_select_commit" {
         let rev = req.payload_str("itemId").unwrap_or("");
         let root = req.data_str("historyRepoRoot").unwrap_or("");
         let target = req.data_str("historyTarget").filter(|s| !s.is_empty());
         let diff = fetch_revision_diff(root, rev, target).unwrap_or_default();
-        let mut patch = BTreeMap::new();
-        patch.insert("selectedRevision".into(), json!(rev));
-        patch.insert("diffText".into(), json!(diff));
-        return Ok(PluginSurfaceUpdate {
-            patch_data: Some(patch),
-            ..Default::default()
-        });
+        return Ok(SurfaceV2Patch::new()
+            .set("selectedRevision", json!(rev))
+            .set("diffText", json!(diff))
+            .build());
     }
 
     // ── Scan & Add SVN Working Copies Child Dialog Events ──
     match req.action_id.as_str() {
         "open_scan_dialog" => {
-            return Ok(PluginSurfaceUpdate {
-                child_surface: Some(build_scan_repos_dialog()),
-                ..Default::default()
-            });
+            return Ok(SurfaceV2Patch::new()
+                .child_surface(build_scan_repos_dialog())
+                .build());
         }
         "pick_scan_dir" => {
             if let Some(parent) = host::pick_directory(Some("选择要扫描 SVN 工作副本的文件夹"))? {
-                return Ok(PluginSurfaceUpdate {
-                    patch_data: Some(build_scan_patch(&parent, None)),
-                    ..Default::default()
-                });
+                return Ok(SurfaceV2Patch::new()
+                    .merge_map(build_scan_patch(&parent, None))
+                    .build());
             }
-            return Ok(PluginSurfaceUpdate::default());
+            return Ok(PluginSurfaceV2Update::default());
         }
         "rescan_dir" => {
             let parent = req.data_str("scanRoot").unwrap_or("").trim().to_string();
             if parent.is_empty() {
-                return Ok(PluginSurfaceUpdate::default());
+                return Ok(PluginSurfaceV2Update::default());
             }
-            return Ok(PluginSurfaceUpdate {
-                patch_data: Some(build_scan_patch(&parent, None)),
-                ..Default::default()
-            });
+            return Ok(SurfaceV2Patch::new()
+                .merge_map(build_scan_patch(&parent, None))
+                .build());
         }
         "toggle_scan_check" => {
             let item = req.payload_str("itemId").unwrap_or("").to_string();
@@ -1331,10 +1379,9 @@ fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSurface
                 set.remove(&item);
             }
             let parent = req.data_str("scanRoot").unwrap_or("");
-            return Ok(PluginSurfaceUpdate {
-                patch_data: Some(build_scan_patch(parent, Some(&set))),
-                ..Default::default()
-            });
+            return Ok(SurfaceV2Patch::new()
+                .merge_map(build_scan_patch(parent, Some(&set)))
+                .build());
         }
         "toggle_scan_all" => {
             let parent = req.data_str("scanRoot").unwrap_or("");
@@ -1352,55 +1399,41 @@ fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSurface
             } else {
                 None
             };
-            return Ok(PluginSurfaceUpdate {
-                patch_data: Some(build_scan_patch(parent, next)),
-                ..Default::default()
-            });
+            return Ok(SurfaceV2Patch::new()
+                .merge_map(build_scan_patch(parent, next))
+                .build());
         }
         "confirm_add_scanned" => {
             let selected = read_string_set(req, "scanChecked");
             if selected.is_empty() {
-                return Ok(PluginSurfaceUpdate::default());
+                return Ok(PluginSurfaceV2Update::default());
             }
             for dir in &selected {
                 ensure_repo_tracked(dir);
             }
-            return Ok(PluginSurfaceUpdate {
-                completed: true,
-                result: Some(PluginResult::default()),
-                host_actions: Some(vec![PluginHostAction::toast(
-                    format!("已添加 {} 个 SVN 工作副本", selected.len()),
-                    "success",
-                )]),
-                ..Default::default()
-            });
+            return Ok(SurfaceV2Patch::new()
+                .result(PluginResult::default(), true)
+                .toast(format!("已添加 {} 个 SVN 工作副本", selected.len()), "success")
+                .build());
         }
         "manual_add_repo" => {
             if let Some(dir) = host::pick_directory(Some("选择 SVN 工作副本文件夹"))? {
                 if !is_svn_working_copy(&dir) {
-                    return Ok(PluginSurfaceUpdate {
-                        host_actions: Some(vec![PluginHostAction::toast(
-                            "所选文件夹不包含 .svn 目录，请尝试扫描父文件夹。",
-                            "error",
-                        )]),
-                        ..Default::default()
-                    });
+                    return Ok(SurfaceV2Patch::new()
+                        .toast("所选文件夹不包含 .svn 目录，请尝试扫描父文件夹。", "error")
+                        .build());
                 }
                 ensure_repo_tracked(&dir);
-                return Ok(PluginSurfaceUpdate {
-                    completed: true,
-                    result: Some(PluginResult::default()),
-                    host_actions: Some(vec![PluginHostAction::toast(
-                        format!("已添加工作副本：{}", folder_name(&dir)),
-                        "success",
-                    )]),
-                    ..Default::default()
-                });
+                return Ok(SurfaceV2Patch::new()
+                    .result(PluginResult::default(), true)
+                    .toast(format!("已添加工作副本：{}", folder_name(&dir)), "success")
+                    .build());
             }
-            return Ok(PluginSurfaceUpdate::default());
+            return Ok(PluginSurfaceV2Update::default());
         }
         "cancel_scan" => {
-            return Ok(PluginSurfaceUpdate {
+            return Ok(PluginSurfaceV2Update {
+                a2_ui_version: A2UI_VERSION,
                 completed: true,
                 result: None,
                 ..Default::default()
@@ -1431,20 +1464,16 @@ fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSurface
 
     match req.action_id.as_str() {
         "open_svn_settings" => {
-            return Ok(SurfacePatch::new()
+            return Ok(SurfaceV2Patch::new()
                 .host_action(PluginHostAction::open_plugin_settings())
                 .build());
         }
         "add_repo" => {
             if let Some(dir) = host::pick_directory(Some("选择 SVN 工作副本文件夹"))? {
                 if !is_svn_working_copy(&dir) {
-                    return Ok(PluginSurfaceUpdate {
-                        host_actions: Some(vec![PluginHostAction::toast(
-                            "所选文件夹不包含 .svn 目录，请尝试「扫描文件夹」。",
-                            "error",
-                        )]),
-                        ..Default::default()
-                    });
+                    return Ok(SurfaceV2Patch::new()
+                        .toast("所选文件夹不包含 .svn 目录，请尝试「扫描文件夹」。", "error")
+                        .build());
                 }
                 ensure_repo_tracked(&dir);
                 let dm = build_workspace_data(
@@ -1459,16 +1488,13 @@ fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSurface
                     None,
                     40,
                 );
-                return Ok(PluginSurfaceUpdate {
-                    patch_data: Some(dm),
-                    host_actions: Some(vec![
-                        PluginHostAction::toast(format!("已添加工作副本：{}", folder_name(&dir)), "success"),
-                        PluginHostAction::refresh_directory(Some(dir)),
-                    ]),
-                    ..Default::default()
-                });
+                return Ok(SurfaceV2Patch::new()
+                    .merge_map(dm)
+                    .toast(format!("已添加工作副本：{}", folder_name(&dir)), "success")
+                    .host_action(PluginHostAction::refresh_directory(Some(dir)))
+                    .build());
             }
-            Ok(PluginSurfaceUpdate::default())
+            Ok(PluginSurfaceV2Update::default())
         }
         "scan_repos" => {
             if let Some(parent) = host::pick_directory(Some("选择要扫描 SVN 工作副本的父目录"))? {
@@ -1490,16 +1516,12 @@ fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSurface
                     None,
                     40,
                 );
-                return Ok(PluginSurfaceUpdate {
-                    patch_data: Some(dm),
-                    host_actions: Some(vec![PluginHostAction::toast(
-                        format!("扫描完成，发现 {} 个 SVN 工作副本", found.len()),
-                        "success",
-                    )]),
-                    ..Default::default()
-                });
+                return Ok(SurfaceV2Patch::new()
+                    .merge_map(dm)
+                    .toast(format!("扫描完成，发现 {} 个 SVN 工作副本", found.len()), "success")
+                    .build());
             }
-            Ok(PluginSurfaceUpdate::default())
+            Ok(PluginSurfaceV2Update::default())
         }
         "select_target" => {
             let root = req.payload_str("repoRoot").map(|s| s.to_string());
@@ -1519,10 +1541,7 @@ fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSurface
                 None,
                 40,
             );
-            Ok(PluginSurfaceUpdate {
-                patch_data: Some(dm),
-                ..Default::default()
-            })
+            Ok(SurfaceV2Patch::new().merge_map(dm).build())
         }
         "refresh" | "filter_repos" => {
             let next_filter = if req.action_id == "filter_repos" {
@@ -1545,14 +1564,11 @@ fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSurface
                 Some(&checked_set),
                 history_limit,
             );
-            Ok(PluginSurfaceUpdate {
-                patch_data: Some(dm),
-                ..Default::default()
-            })
+            Ok(SurfaceV2Patch::new().merge_map(dm).build())
         }
         "select_repo" => {
             let Some(root) = req.payload_str("itemId").filter(|s| !s.is_empty()) else {
-                return Ok(PluginSurfaceUpdate::default());
+                return Ok(PluginSurfaceV2Update::default());
             };
             let managed = load_managed_repos();
             let repo = managed
@@ -1575,11 +1591,10 @@ fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSurface
                 40,
                 snap.svn_missing,
             );
-            Ok(PluginSurfaceUpdate {
-                subtitle: Some(snap.name),
-                patch_data: Some(dm),
-                ..Default::default()
-            })
+            Ok(SurfaceV2Patch::new()
+                .subtitle(snap.name)
+                .merge_map(dm)
+                .build())
         }
         "switch_tab" => {
             let tab = req.payload_str("value").unwrap_or(&middle_tab);
@@ -1595,10 +1610,7 @@ fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSurface
                 Some(&checked_set),
                 history_limit,
             );
-            Ok(PluginSurfaceUpdate {
-                patch_data: Some(dm),
-                ..Default::default()
-            })
+            Ok(SurfaceV2Patch::new().merge_map(dm).build())
         }
         "select_change" => {
             let path = req.payload_str("itemId").unwrap_or("");
@@ -1612,17 +1624,14 @@ fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSurface
                 }
                 _ => (String::new(), "", "neutral"),
             };
-            let mut patch = BTreeMap::new();
-            patch.insert("selectedChangePath".into(), json!(path));
-            patch.insert("hasDiffBadge".into(), json!(!badge.is_empty()));
-            patch.insert("diffBadge".into(), json!(badge));
-            patch.insert("diffBadgeTone".into(), json!(tone));
-            patch.insert("diffTitle".into(), json!(if path.is_empty() { "差异预览" } else { path }));
-            patch.insert("diffText".into(), json!(diff));
-            Ok(PluginSurfaceUpdate {
-                patch_data: Some(patch),
-                ..Default::default()
-            })
+            Ok(SurfaceV2Patch::new()
+                .set("selectedChangePath", json!(path))
+                .set("hasDiffBadge", json!(!badge.is_empty()))
+                .set("diffBadge", json!(badge))
+                .set("diffBadgeTone", json!(tone))
+                .set("diffTitle", json!(if path.is_empty() { "差异预览" } else { path }))
+                .set("diffText", json!(diff))
+                .build())
         }
         "toggle_check_change" => {
             let path = req.payload_str("itemId").unwrap_or("").to_string();
@@ -1645,14 +1654,10 @@ fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSurface
                 Some(&next),
                 history_limit,
             );
-            Ok(PluginSurfaceUpdate {
-                patch_data: Some(dm),
-                ..Default::default()
-            })
+            Ok(SurfaceV2Patch::new().merge_map(dm).build())
         }
         "toggle_all_checks" => {
             let next = if checked_set.is_empty() {
-                // Select all changes
                 selected_root
                     .as_deref()
                     .and_then(|r| fetch_status(r).ok())
@@ -1673,10 +1678,7 @@ fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSurface
                 Some(&next),
                 history_limit,
             );
-            Ok(PluginSurfaceUpdate {
-                patch_data: Some(dm),
-                ..Default::default()
-            })
+            Ok(SurfaceV2Patch::new().merge_map(dm).build())
         }
         "change_item_action" | "ctx_add" | "ctx_revert" | "ctx_resolve" | "ctx_file_history" | "ctx_copy_path" => {
             let item_path = req.payload_str("itemId").unwrap_or("").to_string();
@@ -1686,7 +1688,7 @@ fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSurface
                 req.action_id.trim_start_matches("ctx_")
             };
             let Some(root) = selected_root.as_deref() else {
-                return Ok(PluginSurfaceUpdate::default());
+                return Ok(PluginSurfaceV2Update::default());
             };
             match sub_action {
                 "add" => {
@@ -1701,20 +1703,18 @@ fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSurface
                     )
                 }
                 "revert" => {
-                    let mut p = BTreeMap::new();
-                    p.insert("itemId".into(), json!(item_path));
-                    Ok(PluginSurfaceUpdate {
-                        confirm_modal: Some(PluginConfirmModal {
-                            title: "放弃 SVN 更改".into(),
-                            message: format!("确定要还原 {item_path} 的本地更改吗？此操作无法撤销。"),
-                            confirm_label: Some("放弃更改".into()),
-                            cancel_label: Some("取消".into()),
-                            destructive: true,
-                            submit_action_id: "confirm_revert_file".into(),
-                            payload: Some(p),
-                        }),
-                        ..Default::default()
-                    })
+                    Ok(SurfaceV2Patch::new()
+                        .confirm(
+                            PluginConfirmModal::new(
+                                "放弃 SVN 更改",
+                                format!("确定要还原 {item_path} 的本地更改吗？此操作无法撤销。"),
+                                "confirm_revert_file",
+                            )
+                            .labels("放弃更改", "取消")
+                            .destructive(true)
+                            .with_payload("itemId", json!(item_path)),
+                        )
+                        .build())
                 }
                 "resolve" => {
                     svn_resolve_working(root, &[&item_path]).map_err(|e| e.message().to_string())?;
@@ -1740,25 +1740,19 @@ fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSurface
                         Some(&checked_set),
                         40,
                     );
-                    Ok(PluginSurfaceUpdate {
-                        patch_data: Some(dm),
-                        ..Default::default()
-                    })
+                    Ok(SurfaceV2Patch::new().merge_map(dm).build())
                 }
-                "copy_path" => Ok(PluginSurfaceUpdate {
-                    host_actions: Some(vec![
-                        PluginHostAction::copy_text(item_path),
-                        PluginHostAction::toast("已复制相对路径", "success"),
-                    ]),
-                    ..Default::default()
-                }),
-                _ => Ok(PluginSurfaceUpdate::default()),
+                "copy_path" => Ok(SurfaceV2Patch::new()
+                    .host_action(PluginHostAction::copy_text(item_path))
+                    .toast("已复制相对路径", "success")
+                    .build()),
+                _ => Ok(PluginSurfaceV2Update::default()),
             }
         }
         "confirm_revert_file" => {
             let item_path = req.payload_str("itemId").unwrap_or("").to_string();
             let Some(root) = selected_root.as_deref() else {
-                return Ok(PluginSurfaceUpdate::default());
+                return Ok(PluginSurfaceV2Update::default());
             };
             svn_revert(root, &[&item_path]).map_err(|e| e.message().to_string())?;
             refresh_after_mutation(
@@ -1772,14 +1766,11 @@ fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSurface
         }
         "commit" => {
             let Some(root) = selected_root.as_deref() else {
-                return Ok(PluginSurfaceUpdate::default());
+                return Ok(PluginSurfaceV2Update::default());
             };
             let msg = req.data_str("commitMessage").unwrap_or("").trim().to_string();
             if msg.is_empty() {
-                return Ok(PluginSurfaceUpdate {
-                    host_actions: Some(vec![PluginHostAction::toast("请先填写提交说明", "error")]),
-                    ..Default::default()
-                });
+                return Ok(SurfaceV2Patch::new().toast("请先填写提交说明", "error").build());
             }
             let status_items = fetch_status(root).map_err(|e| e.message().to_string())?;
             let chosen: Vec<&SvnStatusItem> = if checked_set.is_empty() {
@@ -1791,12 +1782,8 @@ fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSurface
                     .collect()
             };
             if chosen.is_empty() {
-                return Ok(PluginSurfaceUpdate {
-                    host_actions: Some(vec![PluginHostAction::toast("没有勾选可提交的变更文件", "error")]),
-                    ..Default::default()
-                });
+                return Ok(SurfaceV2Patch::new().toast("没有勾选可提交的变更文件", "error").build());
             }
-            // Auto-add any checked unversioned files just like a user expects when checking them
             let to_add: Vec<&str> = chosen
                 .iter()
                 .filter(|i| i.is_unversioned())
@@ -1820,14 +1807,11 @@ fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSurface
                 history_limit,
             );
             dm.insert("commitMessage".into(), json!(""));
-            Ok(PluginSurfaceUpdate {
-                patch_data: Some(dm),
-                host_actions: Some(vec![
-                    PluginHostAction::toast(first_summary_line(&out, "SVN 提交成功"), "success"),
-                    PluginHostAction::refresh_directory(Some(root.into())),
-                ]),
-                ..Default::default()
-            })
+            Ok(SurfaceV2Patch::new()
+                .merge_map(dm)
+                .toast(first_summary_line(&out, "SVN 提交成功"), "success")
+                .host_action(PluginHostAction::refresh_directory(Some(root.into())))
+                .build())
         }
         "update_repo" | "repo_update" => {
             let root = req
@@ -1835,7 +1819,7 @@ fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSurface
                 .or(selected_root.as_deref())
                 .unwrap_or("");
             if root.is_empty() {
-                return Ok(PluginSurfaceUpdate::default());
+                return Ok(PluginSurfaceV2Update::default());
             }
             let out = svn_update(root).map_err(|e| e.message().to_string())?;
             refresh_after_mutation(
@@ -1867,17 +1851,11 @@ fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSurface
                 Some(&checked_set),
                 history_limit,
             );
-            Ok(PluginSurfaceUpdate {
-                patch_data: Some(dm),
-                host_actions: Some(vec![
-                    PluginHostAction::toast(
-                        format!("已更新 {ok_cnt}/{} 个 SVN 工作副本", repos.len()),
-                        "success",
-                    ),
-                    PluginHostAction::refresh_directory(None),
-                ]),
-                ..Default::default()
-            })
+            Ok(SurfaceV2Patch::new()
+                .merge_map(dm)
+                .toast(format!("已更新 {ok_cnt}/{} 个 SVN 工作副本", repos.len()), "success")
+                .host_action(PluginHostAction::refresh_directory(None))
+                .build())
         }
         "cleanup_repo" | "repo_cleanup" => {
             let root = req
@@ -1885,7 +1863,7 @@ fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSurface
                 .or(selected_root.as_deref())
                 .unwrap_or("");
             if root.is_empty() {
-                return Ok(PluginSurfaceUpdate::default());
+                return Ok(PluginSurfaceV2Update::default());
             }
             svn_cleanup(root).map_err(|e| e.message().to_string())?;
             refresh_after_mutation(
@@ -1903,12 +1881,11 @@ fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSurface
                 .or(selected_root.as_deref())
                 .unwrap_or("");
             if root.is_empty() {
-                return Ok(PluginSurfaceUpdate::default());
+                return Ok(PluginSurfaceV2Update::default());
             }
-            Ok(PluginSurfaceUpdate {
-                host_actions: Some(vec![PluginHostAction::open_folder(root)]),
-                ..Default::default()
-            })
+            Ok(SurfaceV2Patch::new()
+                .host_action(PluginHostAction::open_folder(root))
+                .build())
         }
         "open_repo_terminal" | "repo_open_terminal" => {
             let root = req
@@ -1916,12 +1893,11 @@ fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSurface
                 .or(selected_root.as_deref())
                 .unwrap_or("");
             if root.is_empty() {
-                return Ok(PluginSurfaceUpdate::default());
+                return Ok(PluginSurfaceV2Update::default());
             }
-            Ok(PluginSurfaceUpdate {
-                host_actions: Some(vec![PluginHostAction::open_terminal(root)]),
-                ..Default::default()
-            })
+            Ok(SurfaceV2Patch::new()
+                .host_action(PluginHostAction::open_terminal(root))
+                .build())
         }
         "repo_pin" => {
             if let Some(root) = req.payload_str("itemId") {
@@ -1943,10 +1919,7 @@ fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSurface
                 Some(&checked_set),
                 history_limit,
             );
-            Ok(PluginSurfaceUpdate {
-                patch_data: Some(dm),
-                ..Default::default()
-            })
+            Ok(SurfaceV2Patch::new().merge_map(dm).build())
         }
         "repo_remove" => {
             if let Some(root) = req.payload_str("itemId") {
@@ -1967,15 +1940,12 @@ fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSurface
                 None,
                 40,
             );
-            Ok(PluginSurfaceUpdate {
-                patch_data: Some(dm),
-                ..Default::default()
-            })
+            Ok(SurfaceV2Patch::new().merge_map(dm).build())
         }
         "select_commit" => {
             let rev = req.payload_str("itemId").unwrap_or("");
             let Some(root) = selected_root.as_deref() else {
-                return Ok(PluginSurfaceUpdate::default());
+                return Ok(PluginSurfaceV2Update::default());
             };
             let entries = fetch_log(root, history_file.as_deref(), history_limit).unwrap_or_default();
             let chosen = entries.iter().find(|e| e.revision == rev);
@@ -1983,25 +1953,22 @@ fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSurface
                 .map(|e| format_commit_file_items(&e.paths))
                 .unwrap_or_default();
             let diff = fetch_revision_diff(root, rev, history_file.as_deref()).unwrap_or_default();
-            let mut patch = BTreeMap::new();
-            patch.insert("selectedRevision".into(), json!(rev));
-            patch.insert("hasCommitFiles".into(), json!(!commit_files.is_empty()));
-            patch.insert("commitFileItems".into(), json!(commit_files));
-            patch.insert("selectedCommitFile".into(), json!(""));
-            patch.insert("hasDiffBadge".into(), json!(false));
-            patch.insert("diffBadge".into(), json!(""));
-            patch.insert("diffTitle".into(), json!(format!("r{rev} · 提交差异")));
-            patch.insert("diffText".into(), json!(diff));
-            Ok(PluginSurfaceUpdate {
-                patch_data: Some(patch),
-                ..Default::default()
-            })
+            Ok(SurfaceV2Patch::new()
+                .set("selectedRevision", json!(rev))
+                .set("hasCommitFiles", json!(!commit_files.is_empty()))
+                .set("commitFileItems", json!(commit_files))
+                .set("selectedCommitFile", json!(""))
+                .set("hasDiffBadge", json!(false))
+                .set("diffBadge", json!(""))
+                .set("diffTitle", json!(format!("r{rev} · 提交差异")))
+                .set("diffText", json!(diff))
+                .build())
         }
         "select_commit_file" => {
             let raw_path = req.payload_str("itemId").unwrap_or("");
             let rev = req.data_str("selectedRevision").unwrap_or("");
             let Some(root) = selected_root.as_deref() else {
-                return Ok(PluginSurfaceUpdate::default());
+                return Ok(PluginSurfaceV2Update::default());
             };
             let branch_prefix = req
                 .data_str("selectedRepoBranch")
@@ -2009,16 +1976,13 @@ fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSurface
                 .trim_start_matches('^');
             let rel_path = strip_repo_branch_prefix(raw_path, branch_prefix);
             let diff = fetch_revision_diff(root, rev, Some(&rel_path)).unwrap_or_default();
-            let mut patch = BTreeMap::new();
-            patch.insert("selectedCommitFile".into(), json!(raw_path));
-            patch.insert("hasDiffBadge".into(), json!(false));
-            patch.insert("diffBadge".into(), json!(""));
-            patch.insert("diffTitle".into(), json!(format!("r{rev} · {rel_path}")));
-            patch.insert("diffText".into(), json!(diff));
-            Ok(PluginSurfaceUpdate {
-                patch_data: Some(patch),
-                ..Default::default()
-            })
+            Ok(SurfaceV2Patch::new()
+                .set("selectedCommitFile", json!(raw_path))
+                .set("hasDiffBadge", json!(false))
+                .set("diffBadge", json!(""))
+                .set("diffTitle", json!(format!("r{rev} · {rel_path}")))
+                .set("diffText", json!(diff))
+                .build())
         }
         "search_history" => {
             let dm = build_workspace_data(
@@ -2033,10 +1997,7 @@ fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSurface
                 Some(&checked_set),
                 history_limit,
             );
-            Ok(PluginSurfaceUpdate {
-                patch_data: Some(dm),
-                ..Default::default()
-            })
+            Ok(SurfaceV2Patch::new().merge_map(dm).build())
         }
         "clear_file_history" => {
             let dm = build_workspace_data(
@@ -2051,10 +2012,7 @@ fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSurface
                 Some(&checked_set),
                 40,
             );
-            Ok(PluginSurfaceUpdate {
-                patch_data: Some(dm),
-                ..Default::default()
-            })
+            Ok(SurfaceV2Patch::new().merge_map(dm).build())
         }
         "load_more_history" => {
             let next_limit = (history_limit + 40).min(200);
@@ -2070,12 +2028,9 @@ fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSurface
                 Some(&checked_set),
                 next_limit,
             );
-            Ok(PluginSurfaceUpdate {
-                patch_data: Some(dm),
-                ..Default::default()
-            })
+            Ok(SurfaceV2Patch::new().merge_map(dm).build())
         }
-        _ => Ok(PluginSurfaceUpdate::default()),
+        _ => Ok(PluginSurfaceV2Update::default()),
     }
 }
 
@@ -2086,7 +2041,7 @@ fn refresh_after_mutation(
     search: &str,
     middle_tab: &str,
     toast: &str,
-) -> Result<PluginSurfaceUpdate, String> {
+) -> Result<PluginSurfaceV2Update, String> {
     let dm = build_workspace_data(
         Some(root),
         selected_change,
@@ -2099,14 +2054,11 @@ fn refresh_after_mutation(
         None,
         40,
     );
-    Ok(PluginSurfaceUpdate {
-        patch_data: Some(dm),
-        host_actions: Some(vec![
-            PluginHostAction::toast(toast, "success"),
-            PluginHostAction::refresh_directory(Some(root.into())),
-        ]),
-        ..Default::default()
-    })
+    Ok(SurfaceV2Patch::new()
+        .merge_map(dm)
+        .toast(toast, "success")
+        .host_action(PluginHostAction::refresh_directory(Some(root.into())))
+        .build())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2200,6 +2152,8 @@ fn build_workspace_data(
     dm.insert("footerRight".into(), json!(footer_right));
     dm.insert("footerTone".into(), json!(footer_tone));
     dm.insert("repoFilter".into(), json!(filter));
+    dm.insert("isBusy".into(), json!(false));
+    dm.insert("activeAction".into(), json!(""));
     dm.insert("repoSearch".into(), json!(search));
     dm.insert("repoItems".into(), json!(repo_items));
     dm.insert("middleTab".into(), json!(middle_tab));
@@ -2433,13 +2387,7 @@ fn populate_selected_repo_data(
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
 fn ctx_action(id: &str, label: &str) -> PluginUiAction {
-    PluginUiAction {
-        id: id.into(),
-        label: label.into(),
-        style: "ghost".into(),
-        enabled: true,
-        payload: None,
-    }
+    PluginUiAction::ghost(id, label)
 }
 
 fn svn_missing_help_text() -> &'static str {
@@ -2533,21 +2481,12 @@ fn scan_svn_dirs(root: &str, depth: usize, out: &mut Vec<String>) {
     }
 }
 
-fn read_checked_set(req: &PluginSurfaceEventRequest) -> BTreeSet<String> {
+fn read_checked_set(req: &PluginSurfaceV2EventRequest) -> BTreeSet<String> {
     read_string_set(req, "checkedPaths")
 }
 
-fn read_string_set(req: &PluginSurfaceEventRequest, key: &str) -> BTreeSet<String> {
-    req.data_model
-        .as_ref()
-        .and_then(|m| m.get(key))
-        .and_then(|v| v.as_array())
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|v| v.as_str().map(|s| s.to_string()))
-                .collect()
-        })
-        .unwrap_or_default()
+fn read_string_set(req: &PluginSurfaceV2EventRequest, key: &str) -> BTreeSet<String> {
+    req.data_strings(key).into_iter().collect()
 }
 
 fn format_history_items(entries: &[SvnLogEntry]) -> Vec<Value> {
@@ -2697,10 +2636,156 @@ mod tests {
         assert!(json_str.contains("diff_viewer"));
         assert!(json_str.contains("changes_list"));
         assert!(json_str.contains("history_list"));
+        assert!(json_str.contains("\"tabs\""));
+        assert!(json_str.contains("\"table\""));
+        assert!(json_str.contains("\"expander\""));
+        assert!(json_str.contains("localOn"));
+        // Verify 1.0.2 compact spacing tweak on changes_list is preserved
+        assert!(json_str.contains("\"spacing\":1"));
+        assert!(json_str.contains("\"padding\":\"6,0\""));
+        assert!(json_str.contains("\"padding\":\"10,0,6,0\""));
         assert_eq!(
             strip_repo_branch_prefix("/trunk/src/main.rs", "/trunk"),
             "src/main.rs"
         );
+    }
+
+    #[test]
+    fn surface_v2_event_resets_busy_flag_on_error_and_opens_v2_scan_dialog() {
+        let scan_upd = handle_surface_event_safe(&PluginSurfaceV2EventRequest {
+            surface_version: A2UI_VERSION,
+            invocation: PluginInvocation {
+                invocation_id: "1".into(),
+                command_id: "".into(),
+                files: vec![],
+                work_directory: "/work".into(),
+                parameters: None,
+                culture: "zh-CN".into(),
+            },
+            surface_id: "workspace".into(),
+            action_id: "open_scan_dialog".into(),
+            node_id: None,
+            event_type: Some("click".into()),
+            payload: None,
+            data_model: None,
+            form_values: None,
+        });
+        assert_eq!(scan_upd.a2_ui_version, 2);
+        let scan_schema = scan_upd.child_surface_v2.as_ref().unwrap();
+        assert_eq!(scan_schema.surface_id, "svn-scan-repos");
+        assert!(validate_surface_v2(scan_schema).is_empty(), "scan issues: {:?}", validate_surface_v2(scan_schema));
+        assert!(validate_surface_v2(&build_diff_dialog("/repo", Some("a.rs"), "--- a\n+++ b\n")).is_empty());
+        assert!(validate_surface_v2(&build_history_dialog("/repo", None, &[])).is_empty());
+        let ws = mock_host::with_mock(
+            |op, _| match op {
+                "storage.get" => Ok(json!({ "value": null })),
+                "host.listAuthorizedDirectories" => Ok(json!({ "directories": [] })),
+                _ => Err(format!("unexpected {op}")),
+            },
+            || {
+                open_surface(&PluginSurfaceV2EventRequest {
+                    surface_version: A2UI_VERSION,
+                    invocation: PluginInvocation {
+                        invocation_id: "1".into(),
+                        command_id: "".into(),
+                        files: vec![],
+                        work_directory: "/work".into(),
+                        parameters: None,
+                        culture: "zh-CN".into(),
+                    },
+                    surface_id: "workspace".into(),
+                    action_id: "open_surface".into(),
+                    node_id: None,
+                    event_type: None,
+                    payload: None,
+                    data_model: None,
+                    form_values: None,
+                }).unwrap()
+            },
+        );
+        assert!(validate_surface_v2(&ws).is_empty(), "ws issues: {:?}", validate_surface_v2(&ws));
+        assert_eq!(ws.shortcuts.as_ref().unwrap()[0].key, "D1");
+        assert_eq!(ws.shortcuts.as_ref().unwrap()[1].key, "D2");
+        assert_eq!(scan_upd.patch_data.unwrap()["isBusy"], json!(false));
+
+        let menu_diff = mock_host::with_mock(
+            |op, _| match op {
+                "storage.get" => Ok(json!({ "value": null })),
+                "storage.set" => Ok(json!({})),
+                "host.listAuthorizedDirectories" => Ok(json!({ "directories": [] })),
+                "process.exec" => Ok(json!({
+                    "notFound": false, "executable": "svn", "exitCode": 0,
+                    "stdout": "Index: a.rs\n--- a.rs\n+++ a.rs\n", "stderr": "",
+                    "timedOut": false, "truncated": false
+                })),
+                _ => Err(format!("unexpected {op}")),
+            },
+            || {
+                invoke_dynamic_menu(&PluginMenuInvokeRequest {
+                    menu_id: "svn-menu".into(),
+                    item_id: "diff".into(),
+                    directory_path: "/repo".into(),
+                    marker_root: Some("/repo".into()),
+                    files: vec![PluginFile {
+                        path: "/repo/a.rs".into(),
+                        source: "local".into(),
+                        is_directory: false,
+                        virtual_path: None,
+                        file_name: Some("a.rs".into()),
+                    }],
+                    payload: None,
+                    culture: "zh-CN".into(),
+                    relative_directory: None,
+                    platform: None,
+                })
+            },
+        );
+        assert!(menu_diff.ok);
+        assert!(menu_diff.open_surface_v2.is_some());
+        assert!(menu_diff.open_surface.is_none());
+
+        let err_upd = mock_host::with_mock(
+            |op, _| match op {
+                "process.exec" => Ok(json!({
+                    "notFound": false,
+                    "executable": "svn",
+                    "exitCode": 1,
+                    "stdout": "",
+                    "stderr": "svn: E155007: not a working copy",
+                    "timedOut": false,
+                    "truncated": false
+                })),
+                _ => Err(format!("unexpected {op}")),
+            },
+            || {
+                handle_surface_event_safe(&PluginSurfaceV2EventRequest {
+                    surface_version: A2UI_VERSION,
+                    invocation: PluginInvocation {
+                        invocation_id: "1".into(),
+                        command_id: "".into(),
+                        files: vec![],
+                        work_directory: "/work".into(),
+                        parameters: None,
+                        culture: "zh-CN".into(),
+                    },
+                    surface_id: "workspace".into(),
+                    action_id: "update_repo".into(),
+                    node_id: None,
+                    event_type: Some("click".into()),
+                    payload: None,
+                    data_model: Some(BTreeMap::from([
+                        ("selectedRepoRoot".into(), json!("/repo")),
+                        ("isBusy".into(), json!(true)),
+                        ("activeAction".into(), json!("update")),
+                    ])),
+                    form_values: None,
+                })
+            },
+        );
+        let patch = err_upd.patch_data.unwrap();
+        assert_eq!(patch["isBusy"], json!(false));
+        assert_eq!(patch["activeAction"], json!(""));
+        assert_eq!(patch["hasRepoError"], json!(true));
     }
 
     #[test]

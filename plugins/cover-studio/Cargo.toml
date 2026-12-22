@@ -1,7 +1,9 @@
 [package]
 name = "cover_studio"
-version = "1.0.0"
+version = "2.0.2"
 edition = "2021"
+license = "MIT"
+description = "MacExplorer API v4 / A2UI v2 live vector canvas cover studio"
 
 [lib]
 crate-type = ["cdylib"]

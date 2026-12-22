@@ -1,9 +1,9 @@
 [package]
 name = "image_compare_plugin"
-version = "1.0.0"
+version = "2.0.2"
 edition = "2021"
 license = "MIT"
-description = "MacExplorer A2UI showcase plugin: interactive image overlay, curtain split, side-by-side, pixel-diff, and flicker comparison"
+description = "MacExplorer API v4 / A2UI v2 showcase plugin: interactive image overlay, curtain split, side-by-side, pixel-diff, and flicker comparison"
 
 [lib]
 crate-type = ["cdylib"]

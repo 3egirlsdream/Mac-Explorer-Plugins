@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const SURFACE_ID: &str = "workspace";
 const SCAN_SURFACE_ID: &str = "dev-scan-projects";
 
-pub fn open_workspace(req: &PluginSurfaceEventRequest) -> Result<PluginSurfaceSchema, String> {
+pub fn open_workspace(req: &PluginSurfaceV2EventRequest) -> Result<PluginSurfaceV2Schema, String> {
     let preferred_root = req
         .payload_str("projectRoot")
         .map(|s| s.to_string())
@@ -55,7 +55,8 @@ pub fn open_workspace(req: &PluginSurfaceEventRequest) -> Result<PluginSurfaceSc
         .filter(|s| !s.is_empty())
         .map(|s| s.to_string());
 
-    Ok(PluginSurfaceSchema {
+    Ok(PluginSurfaceV2Schema {
+        a2_ui_version: A2UI_VERSION,
         surface_id: SURFACE_ID.into(),
         title: "开发项目启动器".into(),
         subtitle,
@@ -63,6 +64,8 @@ pub fn open_workspace(req: &PluginSurfaceEventRequest) -> Result<PluginSurfaceSc
         presentation: "tab".into(),
         width: 1180,
         height: 760,
+        min_width: Some(720),
+        min_height: Some(480),
         resizable: true,
         refresh_interval_seconds: 5,
         hide_header: true,
@@ -91,47 +94,44 @@ pub fn open_workspace(req: &PluginSurfaceEventRequest) -> Result<PluginSurfaceSc
             "runningCount".into(),
         ]),
         root: Some(build_workspace_tree()),
+        ..Default::default()
     })
 }
 
-pub fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSurfaceUpdate, String> {
+pub fn handle_surface_event(req: &PluginSurfaceV2EventRequest) -> Result<PluginSurfaceV2Update, String> {
     // ── Child Dialog: Scan & Batch-Add Projects ──────────────────────────────
     match req.action_id.as_str() {
         "open_scan_dialog" => {
-            return Ok(PluginSurfaceUpdate {
-                child_surface: Some(build_scan_projects_dialog(None)),
-                ..Default::default()
-            });
+            return Ok(SurfaceV2Patch::new()
+                .child_surface(build_scan_projects_dialog(None))
+                .build());
         }
         "scan_selected_folder" => {
             let root = req
                 .data_str("selectedProjectRoot")
                 .filter(|s| !s.is_empty());
-            return Ok(PluginSurfaceUpdate {
-                child_surface: Some(build_scan_projects_dialog(root)),
-                ..Default::default()
-            });
+            return Ok(SurfaceV2Patch::new()
+                .child_surface(build_scan_projects_dialog(root))
+                .build());
         }
         "pick_scan_dir" => {
             let include_nested = req.data_bool("scanIncludeNested").unwrap_or(false);
             if let Some(parent) = host::pick_directory(Some("选择要扫描开发项目的文件夹"))? {
-                return Ok(PluginSurfaceUpdate {
-                    patch_data: Some(build_scan_patch(&parent, include_nested, None)),
-                    ..Default::default()
-                });
+                return Ok(SurfaceV2Patch::new()
+                    .merge_map(build_scan_patch(&parent, include_nested, None))
+                    .build());
             }
-            return Ok(PluginSurfaceUpdate::default());
+            return Ok(PluginSurfaceV2Update::default());
         }
         "rescan_dir" | "toggle_scan_nested" => {
             let parent = req.data_str("scanRoot").unwrap_or("").trim().to_string();
             let include_nested = req.data_bool("scanIncludeNested").unwrap_or(false);
             if parent.is_empty() {
-                return Ok(PluginSurfaceUpdate::default());
+                return Ok(PluginSurfaceV2Update::default());
             }
-            return Ok(PluginSurfaceUpdate {
-                patch_data: Some(build_scan_patch(&parent, include_nested, None)),
-                ..Default::default()
-            });
+            return Ok(SurfaceV2Patch::new()
+                .merge_map(build_scan_patch(&parent, include_nested, None))
+                .build());
         }
         "toggle_scan_check" => {
             let item = req.payload_str("itemId").unwrap_or("").to_string();
@@ -144,10 +144,9 @@ pub fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSur
             }
             let parent = req.data_str("scanRoot").unwrap_or("");
             let include_nested = req.data_bool("scanIncludeNested").unwrap_or(false);
-            return Ok(PluginSurfaceUpdate {
-                patch_data: Some(build_scan_patch(parent, include_nested, Some(&set))),
-                ..Default::default()
-            });
+            return Ok(SurfaceV2Patch::new()
+                .merge_map(build_scan_patch(parent, include_nested, Some(&set)))
+                .build());
         }
         "toggle_scan_all" => {
             let parent = req.data_str("scanRoot").unwrap_or("");
@@ -166,57 +165,42 @@ pub fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSur
             } else {
                 None
             };
-            return Ok(PluginSurfaceUpdate {
-                patch_data: Some(build_scan_patch(parent, include_nested, next)),
-                ..Default::default()
-            });
+            return Ok(SurfaceV2Patch::new()
+                .merge_map(build_scan_patch(parent, include_nested, next))
+                .build());
         }
         "confirm_add_scanned" => {
             let selected = read_string_set(req, "scanChecked");
             if selected.is_empty() {
-                return Ok(PluginSurfaceUpdate::default());
+                return Ok(PluginSurfaceV2Update::default());
             }
             for dir in &selected {
                 ensure_project_tracked(dir);
             }
-            return Ok(PluginSurfaceUpdate {
-                completed: true,
-                result: Some(PluginResult::default()),
-                host_actions: Some(vec![PluginHostAction::toast(
-                    format!("已添加 {} 个开发项目", selected.len()),
-                    "success",
-                )]),
-                ..Default::default()
-            });
+            return Ok(SurfaceV2Patch::new()
+                .result(PluginResult::default(), true)
+                .toast(format!("已添加 {} 个开发项目", selected.len()), "success")
+                .build());
         }
         "manual_add_single_project" => {
             if let Some(dir) = host::pick_directory(Some("选择单个开发项目目录"))? {
                 if !is_likely_dev_project(&dir) && count_child_dev_projects(&dir) > 0 {
-                    // Parent container directory picked: automatically populate scan results!
-                    return Ok(PluginSurfaceUpdate {
-                        patch_data: Some(build_scan_patch(&dir, false, None)),
-                        host_actions: Some(vec![PluginHostAction::toast(
-                            "检测到该目录包含多个子项目，已为你自动扫描列出",
-                            "info",
-                        )]),
-                        ..Default::default()
-                    });
+                    return Ok(SurfaceV2Patch::new()
+                        .merge_map(build_scan_patch(&dir, false, None))
+                        .toast("检测到该目录包含多个子项目，已为你自动扫描列出", "info")
+                        .build());
                 }
                 ensure_project_tracked(&dir);
-                return Ok(PluginSurfaceUpdate {
-                    completed: true,
-                    result: Some(PluginResult::default()),
-                    host_actions: Some(vec![PluginHostAction::toast(
-                        format!("已添加项目：{}", folder_name(&dir)),
-                        "success",
-                    )]),
-                    ..Default::default()
-                });
+                return Ok(SurfaceV2Patch::new()
+                    .result(PluginResult::default(), true)
+                    .toast(format!("已添加项目：{}", folder_name(&dir)), "success")
+                    .build());
             }
-            return Ok(PluginSurfaceUpdate::default());
+            return Ok(PluginSurfaceV2Update::default());
         }
         "cancel_scan" => {
-            return Ok(PluginSurfaceUpdate {
+            return Ok(PluginSurfaceV2Update {
+                a2_ui_version: A2UI_VERSION,
                 completed: true,
                 result: None,
                 ..Default::default()
@@ -251,7 +235,7 @@ pub fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSur
                     .unwrap_or(0) as usize;
                 let prev_sel_running = req.data_bool("isSelectedRunning").unwrap_or(false);
                 if live_running == 0 && prev_running == 0 && !prev_sel_running {
-                    return Ok(PluginSurfaceUpdate::default());
+                    return Ok(PluginSurfaceV2Update::default());
                 }
                 let dm = build_workspace_data(
                     selected_root.as_deref(),
@@ -263,7 +247,7 @@ pub fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSur
                     false,
                     false,
                 );
-                return Ok(SurfacePatch::new().merge_map(dm).build());
+                return Ok(SurfaceV2Patch::new().merge_map(dm).build());
             }
             clear_tool_cache();
             let dm = build_workspace_data(
@@ -276,7 +260,7 @@ pub fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSur
                 true,
                 true,
             );
-            Ok(SurfacePatch::new()
+            Ok(SurfaceV2Patch::new()
                 .merge_map(dm)
                 .toast("已刷新项目列表与依赖状态", "success")
                 .build())
@@ -288,7 +272,7 @@ pub fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSur
                 .or(selected_root.as_deref())
                 .unwrap_or("");
             if target_root.is_empty() {
-                return Ok(PluginSurfaceUpdate::default());
+                return Ok(PluginSurfaceV2Update::default());
             }
             let jobs = list_managed_jobs(false);
             let job = find_running_job_for_project(&jobs, target_root);
@@ -303,7 +287,7 @@ pub fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSur
                     false,
                     false,
                 );
-                return Ok(SurfacePatch::new()
+                return Ok(SurfaceV2Patch::new()
                     .merge_map(dm)
                     .toast("该项目当前未在运行", "info")
                     .build());
@@ -327,7 +311,7 @@ pub fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSur
                 false,
                 false,
             );
-            Ok(SurfacePatch::new()
+            Ok(SurfaceV2Patch::new()
                 .merge_map(dm)
                 .toast(format!("已停止 {}", folder_name(target_root)), "success")
                 .build())
@@ -351,7 +335,7 @@ pub fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSur
                 false,
                 false,
             );
-            Ok(SurfacePatch::new()
+            Ok(SurfaceV2Patch::new()
                 .merge_map(dm)
                 .toast(format!("已停止 {stopped} 个运行中的项目"), "success")
                 .build())
@@ -368,23 +352,22 @@ pub fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSur
                 false,
                 false,
             );
-            Ok(SurfacePatch::new().merge_map(dm).build())
+            Ok(SurfaceV2Patch::new().merge_map(dm).build())
         }
 
         "add_project" => {
             let picked = host::pick_directory(Some("选择本地开发项目或项目总目录"))?;
             let Some(dir) = picked else {
-                return Ok(PluginSurfaceUpdate::default());
+                return Ok(PluginSurfaceV2Update::default());
             };
             if !is_likely_dev_project(&dir) && count_child_dev_projects(&dir) > 0 {
-                return Ok(PluginSurfaceUpdate {
-                    child_surface: Some(build_scan_projects_dialog(Some(&dir))),
-                    ..Default::default()
-                });
+                return Ok(SurfaceV2Patch::new()
+                    .child_surface(build_scan_projects_dialog(Some(&dir)))
+                    .build());
             }
             ensure_project_tracked(&dir);
             let dm = build_workspace_data(Some(&dir), &filter, &search, "output", None, None, false, false);
-            Ok(SurfacePatch::new()
+            Ok(SurfaceV2Patch::new()
                 .merge_map(dm)
                 .toast(format!("已添加项目 {}", folder_name(&dir)), "success")
                 .build())
@@ -401,7 +384,7 @@ pub fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSur
                 false,
                 false,
             );
-            Ok(SurfacePatch::new().merge_map(dm).build())
+            Ok(SurfaceV2Patch::new().merge_map(dm).build())
         }
 
         "select_project" => {
@@ -419,7 +402,7 @@ pub fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSur
                 false,
                 false,
             );
-            Ok(SurfacePatch::new().merge_map(dm).build())
+            Ok(SurfaceV2Patch::new().merge_map(dm).build())
         }
 
         "select_target" => {
@@ -437,7 +420,7 @@ pub fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSur
                 false,
                 false,
             );
-            Ok(SurfacePatch::new().merge_map(dm).build())
+            Ok(SurfaceV2Patch::new().merge_map(dm).build())
         }
 
         "config_changed" => {
@@ -451,12 +434,12 @@ pub fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSur
                 false,
                 false,
             );
-            Ok(SurfacePatch::new().merge_map(dm).build())
+            Ok(SurfaceV2Patch::new().merge_map(dm).build())
         }
 
         "open_switch_ecosystem" => {
             let Some(ref root) = selected_root else {
-                return Ok(PluginSurfaceUpdate::default());
+                return Ok(PluginSurfaceV2Update::default());
             };
             let projects = load_managed_projects();
             let current = projects.iter().find(|p| paths_equal(&p.root, root));
@@ -493,7 +476,8 @@ pub fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSur
                 }],
                 ..Default::default()
             };
-            Ok(PluginSurfaceUpdate {
+            Ok(PluginSurfaceV2Update {
+                a2_ui_version: A2UI_VERSION,
                 form_modal: Some(form),
                 form_modal_submit_action_id: Some("submit_switch_ecosystem".into()),
                 ..Default::default()
@@ -518,7 +502,7 @@ pub fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSur
                 false,
                 false,
             );
-            Ok(SurfacePatch::new()
+            Ok(SurfaceV2Patch::new()
                 .merge_map(dm)
                 .toast("已切换项目语言生态", "success")
                 .build())
@@ -526,7 +510,7 @@ pub fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSur
 
         "run_direct" | "run_rebuild" | "run_build" | "run_install_deps" | "run_test" => {
             let Some(ref root) = selected_root else {
-                return Ok(SurfacePatch::new()
+                return Ok(SurfaceV2Patch::new()
                     .toast("请先在左侧选择或添加一个项目", "warning")
                     .build());
             };
@@ -542,7 +526,7 @@ pub fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSur
 
         "check_deps" => {
             let Some(ref root) = selected_root else {
-                return Ok(PluginSurfaceUpdate::default());
+                return Ok(PluginSurfaceV2Update::default());
             };
             clear_tool_cache();
             let dm = build_workspace_data(
@@ -564,7 +548,7 @@ pub fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSur
             } else {
                 ("底层工具链与项目依赖均已就绪", "success")
             };
-            Ok(SurfacePatch::new().merge_map(dm).toast(msg, sev).build())
+            Ok(SurfaceV2Patch::new().merge_map(dm).toast(msg, sev).build())
         }
 
         "switch_right_tab" => {
@@ -578,14 +562,14 @@ pub fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSur
                 false,
                 false,
             );
-            Ok(SurfacePatch::new().merge_map(dm).build())
+            Ok(SurfaceV2Patch::new().merge_map(dm).build())
         }
 
         "select_history" => {
             let hist_id = req.payload_str("itemId").unwrap_or("");
             let history = load_run_history();
             let chosen = history.iter().find(|h| h.id == hist_id);
-            let mut patch = SurfacePatch::new().set("selectedHistoryId", json!(hist_id));
+            let mut patch = SurfaceV2Patch::new().set("selectedHistoryId", json!(hist_id));
             if let Some(entry) = chosen {
                 patch = patch
                     .set("targetWorkDir", json!(entry.work_dir))
@@ -606,7 +590,7 @@ pub fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSur
                     p.last_summary = None;
                 });
             }
-            Ok(SurfacePatch::new()
+            Ok(SurfaceV2Patch::new()
                 .set("outputText", json!("已清空运行输出。点击中栏按钮重新执行。"))
                 .set("hasDiagnostic", json!(false))
                 .set("outputStatusText", json!("空闲"))
@@ -617,11 +601,11 @@ pub fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSur
         "copy_command" => {
             let cmd = req.data_str("commandPreview").unwrap_or("").trim();
             if cmd.is_empty() {
-                return Ok(SurfacePatch::new()
+                return Ok(SurfaceV2Patch::new()
                     .toast("暂无可复制的命令", "warning")
                     .build());
             }
-            Ok(SurfacePatch::new()
+            Ok(SurfaceV2Patch::new()
                 .host_action(PluginHostAction::copy_text(cmd))
                 .toast("已复制启动命令到剪贴板", "success")
                 .build())
@@ -630,11 +614,11 @@ pub fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSur
         "copy_fix_command" => {
             let cmd = req.data_str("fixCommand").unwrap_or("").trim();
             if cmd.is_empty() {
-                return Ok(SurfacePatch::new()
+                return Ok(SurfaceV2Patch::new()
                     .toast("暂无修复命令", "warning")
                     .build());
             }
-            Ok(SurfacePatch::new()
+            Ok(SurfaceV2Patch::new()
                 .host_action(PluginHostAction::copy_text(cmd))
                 .toast(format!("已复制修复命令：{cmd}"), "success")
                 .build())
@@ -651,11 +635,11 @@ pub fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSur
                 })
                 .unwrap_or_default();
             if text.trim().is_empty() {
-                return Ok(SurfacePatch::new()
+                return Ok(SurfaceV2Patch::new()
                     .toast("当前没有可复制的运行日志", "warning")
                     .build());
             }
-            Ok(SurfacePatch::new()
+            Ok(SurfaceV2Patch::new()
                 .host_action(PluginHostAction::copy_text(text))
                 .toast("已复制完整运行日志", "success")
                 .build())
@@ -668,9 +652,9 @@ pub fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSur
                 .or(selected_root.as_deref())
                 .unwrap_or("");
             if target_dir.is_empty() {
-                return Ok(PluginSurfaceUpdate::default());
+                return Ok(PluginSurfaceV2Update::default());
             }
-            Ok(SurfacePatch::new()
+            Ok(SurfaceV2Patch::new()
                 .host_action(PluginHostAction::open_folder(target_dir))
                 .build())
         }
@@ -682,11 +666,11 @@ pub fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSur
                 .or(selected_root.as_deref())
                 .unwrap_or("");
             if target_dir.is_empty() {
-                return Ok(PluginSurfaceUpdate::default());
+                return Ok(PluginSurfaceV2Update::default());
             }
             let cmd = req.data_str("commandPreview").unwrap_or("").trim();
             let mut patch =
-                SurfacePatch::new().host_action(PluginHostAction::open_terminal(target_dir));
+                SurfaceV2Patch::new().host_action(PluginHostAction::open_terminal(target_dir));
             if !cmd.is_empty() && req.action_id == "launch_in_terminal" {
                 patch = patch
                     .host_action(PluginHostAction::copy_text(cmd))
@@ -695,7 +679,7 @@ pub fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSur
             Ok(patch.build())
         }
 
-        "open_settings" => Ok(SurfacePatch::new()
+        "open_settings" => Ok(SurfaceV2Patch::new()
             .host_action(PluginHostAction::open_plugin_settings())
             .build()),
 
@@ -713,7 +697,7 @@ pub fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSur
                 false,
                 false,
             );
-            Ok(SurfacePatch::new().merge_map(dm).build())
+            Ok(SurfaceV2Patch::new().merge_map(dm).build())
         }
 
         "project_remove" => {
@@ -724,7 +708,7 @@ pub fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSur
                 let _ = host::revoke_authorized_directory(root);
             }
             let dm = build_workspace_data(None, &filter, &search, &right_tab, None, None, false, false);
-            Ok(SurfacePatch::new()
+            Ok(SurfaceV2Patch::new()
                 .merge_map(dm)
                 .toast("已从列表移除该项目", "info")
                 .build())
@@ -734,23 +718,23 @@ pub fn handle_surface_event(req: &PluginSurfaceEventRequest) -> Result<PluginSur
             if let Some(root) = req.payload_str("itemId") {
                 return run_for_project_and_patch(root, RunMode::DirectRun, &filter, &search);
             }
-            Ok(PluginSurfaceUpdate::default())
+            Ok(PluginSurfaceV2Update::default())
         }
 
         "project_ctx_rebuild" => {
             if let Some(root) = req.payload_str("itemId") {
                 return run_for_project_and_patch(root, RunMode::RebuildAndRun, &filter, &search);
             }
-            Ok(PluginSurfaceUpdate::default())
+            Ok(PluginSurfaceV2Update::default())
         }
 
-        _ => Ok(PluginSurfaceUpdate::default()),
+        _ => Ok(PluginSurfaceV2Update::default()),
     }
 }
 
 // ── Child Dialog: Scan & Batch-Add Multiple Projects ─────────────────────────
 
-pub fn build_scan_projects_dialog(initial_root: Option<&str>) -> PluginSurfaceSchema {
+pub fn build_scan_projects_dialog(initial_root: Option<&str>) -> PluginSurfaceV2Schema {
     let dm = match initial_root.filter(|s| !s.trim().is_empty()) {
         Some(dir) => build_scan_patch(dir, false, None),
         None => {
@@ -772,25 +756,22 @@ pub fn build_scan_projects_dialog(initial_root: Option<&str>) -> PluginSurfaceSc
         }
     };
 
-    let top_row = ui::pane_header(vec![ui::column(
+    let top_row = ui_v2::pane_header(vec![ui_v2::column(
         8.0,
         vec![
-            ui::grid(
-                Some("Auto,*,Auto,Auto"),
-                None,
+            ui_v2::flex_row(
+                8.0,
                 vec![
-                    ui::text("扫描目录").col(0).align_v("center"),
-                    ui::text_input("点击右侧「选择…」指定大文件夹", "scanRoot")
+                    ui_v2::text("扫描目录").align_v("center"),
+                    ui_v2::text_input("点击右侧「选择…」指定大文件夹", "scanRoot")
                         .id("scan_root_input")
-                        .col(1),
-                    ui::button("选择…", "secondary", "pick_scan_dir").col(2),
-                    ui::button("重新扫描", "secondary", "rescan_dir")
-                        .col(3)
-                        .enabled(PluginUiBinding::path("scanRoot")),
+                        .grow(1.0),
+                    ui_v2::button("选择…", "secondary", "pick_scan_dir"),
+                    ui_v2::button("重新扫描", "secondary", "rescan_dir")
+                        .enabled(PluginUiV2Binding::not_empty("scanRoot")),
                 ],
-            )
-            .col_spacing(8.0),
-            ui::toggle("深入扫描项目内部子项目（适用于 Monorepo）", "scanIncludeNested")
+            ),
+            ui_v2::toggle("深入扫描项目内部子项目（适用于 Monorepo）", "scanIncludeNested")
                 .id("scan_nested_toggle")
                 .on("change", "toggle_scan_nested"),
         ],
@@ -798,54 +779,47 @@ pub fn build_scan_projects_dialog(initial_root: Option<&str>) -> PluginSurfaceSc
     .prop("border", json!(false))
     .padding("16,12,16,8");
 
-    let summary_row = ui::grid(
-        Some("*,Auto"),
-        None,
+    let summary_row = ui_v2::flex_row(
+        8.0,
         vec![
-            ui::text_variant("", "muted")
-                .col(0)
-                .bind("text", PluginUiBinding::path("scanSummary")),
-            ui::button("取消全选", "ghost", "toggle_scan_all")
-                .col(1)
-                .visible(PluginUiBinding::path("hasScanCandidates"))
-                .bind("label", PluginUiBinding::path("toggleScanAllText")),
+            ui_v2::text_variant("", "muted")
+                .grow(1.0)
+                .bind("text", PluginUiV2Binding::path("scanSummary")),
+            ui_v2::button("取消全选", "ghost", "toggle_scan_all")
+                .visible(PluginUiV2Binding::path("hasScanCandidates"))
+                .bind("label", PluginUiV2Binding::path("toggleScanAllText")),
         ],
     )
     .padding("16,4,16,6");
 
-    let list_box = ui::column(
-        0.0,
-        vec![ui::list(
-            "scanItems",
-            "scanSelected",
-            "尚未扫描到新的开发项目。点击右上角「选择…」扫描父文件夹，或点左下角手动添加单个项目。",
-        )
-        .id("scan_list")
-        .checkable(true)
-        .on("check", "toggle_scan_check")],
+    let list_box = ui_v2::box_node(vec![ui_v2::list(
+        "scanItems",
+        "scanSelected",
+        "尚未扫描到新的开发项目。点击右上角「选择…」扫描父文件夹，或点左下角手动添加单个项目。",
     )
-    .prop("background", json!("SurfaceMutedBrush"))
-    .prop("cornerRadius", json!(10))
+    .id("scan_list")
+    .checkable(true)
+    .on("check", "toggle_scan_check")])
+    .bg("SurfaceMutedBrush")
+    .radius(10.0)
     .padding("6")
     .margin("16,0,16,12");
 
-    let footer = ui::pane_footer(vec![ui::grid(
-        Some("Auto,*,Auto,Auto"),
-        None,
+    let footer = ui_v2::pane_footer(vec![ui_v2::flex_row(
+        8.0,
         vec![
-            ui::button("手动添加单个目录", "secondary", "manual_add_single_project").col(0),
-            ui::spacer(8.0, 1.0).col(1),
-            ui::button("取消", "secondary", "cancel_scan").col(2),
-            ui::button("添加选中项目 (0)", "primary", "confirm_add_scanned")
-                .col(3)
-                .enabled(PluginUiBinding::path("hasScanSelection"))
-                .bind("label", PluginUiBinding::path("addScanButtonText")),
+            ui_v2::button("手动添加单个目录", "secondary", "manual_add_single_project"),
+            ui_v2::spacer(8.0, 1.0).grow(1.0),
+            ui_v2::button("取消", "secondary", "cancel_scan"),
+            ui_v2::button("添加选中项目 (0)", "primary", "confirm_add_scanned")
+                .enabled(PluginUiV2Binding::path("hasScanSelection"))
+                .bind("label", PluginUiV2Binding::path("addScanButtonText")),
         ],
-    )
-    .col_spacing(8.0)])
+    )])
     .padding("16,10");
 
-    PluginSurfaceSchema {
+    PluginSurfaceV2Schema {
+        a2_ui_version: A2UI_VERSION,
         surface_id: SCAN_SURFACE_ID.into(),
         title: "扫描并添加开发项目".into(),
         subtitle: None,
@@ -853,9 +827,11 @@ pub fn build_scan_projects_dialog(initial_root: Option<&str>) -> PluginSurfaceSc
         presentation: "dialog".into(),
         width: 660,
         height: 500,
+        min_width: Some(500),
+        min_height: Some(360),
         resizable: true,
         data_model: Some(dm),
-        root: Some(ui::pane(vec![ui::grid(
+        root: Some(ui_v2::pane(vec![ui_v2::grid(
             None,
             Some("Auto,Auto,*,Auto"),
             vec![
@@ -939,7 +915,7 @@ fn build_scan_patch(
     patch
 }
 
-fn read_string_set(req: &PluginSurfaceEventRequest, key: &str) -> BTreeSet<String> {
+fn read_string_set(req: &PluginSurfaceV2EventRequest, key: &str) -> BTreeSet<String> {
     req.data_model
         .as_ref()
         .and_then(|m| m.get(key))
@@ -952,13 +928,20 @@ fn read_string_set(req: &PluginSurfaceEventRequest, key: &str) -> BTreeSet<Strin
         .unwrap_or_default()
 }
 
-fn sync_inline_controls_to_storage(root: &str, req: &PluginSurfaceEventRequest) {
+fn sync_inline_controls_to_storage(root: &str, req: &PluginSurfaceV2EventRequest) {
     let build_cfg = req.data_str("buildConfig").map(|s| s.to_string());
     let extra = req.data_str("extraArgs").map(|s| s.to_string());
     let clean = req.data_bool("cleanBeforeBuild");
     let timeout = req
-        .data_str("timeoutSecondsText")
-        .and_then(|s| s.trim().parse::<i32>().ok())
+        .data_model
+        .as_ref()
+        .and_then(|m| m.get("timeoutSecondsText"))
+        .and_then(|v| {
+            v.as_i64()
+                .map(|i| i as i32)
+                .or_else(|| v.as_f64().map(|f| f.round() as i32))
+                .or_else(|| v.as_str().and_then(|s| s.trim().parse::<i32>().ok()))
+        })
         .map(|v| v.clamp(10, 600));
 
     if build_cfg.is_some() || extra.is_some() || clean.is_some() || timeout.is_some() {
@@ -986,7 +969,7 @@ fn run_for_project_and_patch(
     mode: RunMode,
     filter: &str,
     search: &str,
-) -> Result<PluginSurfaceUpdate, String> {
+) -> Result<PluginSurfaceV2Update, String> {
     let managed = ensure_project_tracked(root);
     let profile = detect_project(root, managed.preferred_ecosystem.as_deref(), true);
     let target = managed
@@ -1066,7 +1049,7 @@ fn run_for_project_and_patch(
     } else {
         "danger"
     };
-    Ok(SurfacePatch::new()
+    Ok(SurfaceV2Patch::new()
         .merge_map(dm)
         .toast(outcome.summary.clone(), toast_sev)
         .build())
@@ -1217,6 +1200,8 @@ fn build_workspace_data(
     dm.insert("rightTab".into(), json!(right_tab));
     dm.insert("runningCount".into(), json!(total_running as i64));
     dm.insert("hasAnyRunning".into(), json!(total_running > 0));
+    dm.insert("isBusy".into(), json!(false));
+    dm.insert("activeAction".into(), json!(""));
 
     let history = load_run_history();
     let history_items: Vec<Value> = history
@@ -1473,8 +1458,10 @@ fn build_workspace_data(
             "suggestTerminal".into(),
             json!(diag.map(|d| d.suggest_terminal).unwrap_or(false)),
         );
-        let (badge_label, tone) = if outcome.running {
+        let (badge_label, tone) = if outcome.running && is_sel_running {
             ("运行中", "success")
+        } else if outcome.running && !is_sel_running {
+            ("已退出", "neutral")
         } else if outcome.ok {
             ("成功", "success")
         } else if outcome.timed_out {
@@ -1552,66 +1539,101 @@ fn build_workspace_data(
     dm
 }
 
-pub fn build_workspace_tree() -> PluginUiNode {
-    // ── Left Pane: Managed Dev Projects ──────────────────────────────────────
-    let left_header = ui::pane_header(vec![ui::grid(
-        Some("*,Auto"),
-        None,
+pub fn build_workspace_tree() -> PluginUiV2Node {
+    // ── Left Pane: Managed Dev Projects (Flex + custom repeat cards) ─────────
+    let left_header = ui_v2::pane_header(vec![ui_v2::flex_row(
+        6.0,
         vec![
-            ui::text("")
-                .col(0)
+            ui_v2::text("")
+                .grow(1.0)
                 .prop("fontSize", json!(13))
                 .prop("bold", json!(true))
-                .bind("text", PluginUiBinding::path("projectCountText")),
-            ui::row(
+                .bind("text", PluginUiV2Binding::path("projectCountText")),
+            ui_v2::row(
                 2.0,
                 vec![
-                    ui::icon_button("close", "停止全部运行中的项目", "stop_all_projects")
-                        .visible(PluginUiBinding::path("hasAnyRunning")),
-                    ui::icon_button("refresh", "刷新项目与依赖状态", "refresh"),
-                    ui::icon_button("plus", "扫描并添加本地开发项目", "open_scan_dialog"),
+                    ui_v2::icon_button("close", "停止全部运行中的项目", "stop_all_projects")
+                        .visible(PluginUiV2Binding::path("hasAnyRunning")),
+                    ui_v2::icon_button("refresh", "刷新项目与依赖状态", "refresh"),
+                    ui_v2::icon_button("plus", "扫描并添加本地开发项目", "open_scan_dialog"),
                 ],
-            )
-            .col(1),
+            ),
         ],
     )])
     .prop("border", json!(false))
     .padding("12,10,8,6");
 
-    let left_search = ui::column(
-        0.0,
-        vec![ui::search_input("搜索项目名称、语言或路径…", "projectSearch")
-            .id("project_search")
-            .debounce_ms(180)
-            .on("change", "filter_projects")],
-    )
+    let left_search = ui_v2::box_node(vec![ui_v2::search_input("搜索项目名称、语言或路径…", "projectSearch")
+        .id("project_search")
+        .debounce_ms(180)
+        .on("change", "filter_projects")])
     .padding("10,2,10,6");
 
-    let left_filter = ui::column(
-        0.0,
-        vec![ui::segmented_stretch(
-            vec![
-                ui_option("all", "全部"),
-                ui_option("dotnet", ".NET"),
-                ui_option("frontend", "前端"),
-                ui_option("systems", "系统"),
-                ui_option("other", "其他"),
-            ],
-            "ecosystemFilter",
-        )
-        .id("ecosystem_filter")
-        .on("change", "filter_projects")],
+    let left_filter = ui_v2::box_node(vec![ui_v2::segmented_stretch(
+        vec![
+            ui_option("all", "全部"),
+            ui_option("dotnet", ".NET"),
+            ui_option("frontend", "前端"),
+            ui_option("systems", "系统"),
+            ui_option("other", "其他"),
+        ],
+        "ecosystemFilter",
     )
+    .id("ecosystem_filter")
+    .on("change", "filter_projects")])
     .padding("10,0,10,6");
 
-    let project_list = ui::list(
-        "projectItems",
-        "selectedProjectRoot",
-        "尚未添加开发项目\n点击右上角「+」扫描大文件夹或添加单个项目目录",
+    let project_card_tpl = ui_v2::box_node(vec![ui_v2::flex_col(
+        3.0,
+        vec![
+            ui_v2::flex_row(
+                6.0,
+                vec![
+                    ui_v2::icon("pin", 11.0)
+                        .prop("tone", json!("accent"))
+                        .visible(PluginUiV2Binding::path("$item.pinned")),
+                    ui_v2::text("")
+                        .grow(1.0)
+                        .style_mut(|s| s.font_weight = Some("medium".into()))
+                        .bind("text", PluginUiV2Binding::path("$item.title")),
+                    ui_v2::badge("", "warning")
+                        .bind("text", PluginUiV2Binding::path("$item.countBadge"))
+                        .bind("tone", PluginUiV2Binding::path("$item.countTone"))
+                        .visible(PluginUiV2Binding::not_empty("$item.countBadge")),
+                    ui_v2::badge("", "success")
+                        .variant("dot")
+                        .visible(PluginUiV2Binding::all(vec![
+                            PluginUiV2Binding::path("$item.cleanDot"),
+                            PluginUiV2Binding::not_empty("$item.countBadge").not(),
+                        ])),
+                ],
+            ),
+            ui_v2::flex_row(
+                4.0,
+                vec![
+                    ui_v2::icon("code", 11.0).prop("tone", json!("muted")),
+                    ui_v2::text_variant("", "caption")
+                        .grow(1.0)
+                        .bind("text", PluginUiV2Binding::path("$item.subtitle")),
+                    ui_v2::text_variant("", "caption")
+                        .bind("text", PluginUiV2Binding::path("$item.detail")),
+                ],
+            ),
+        ],
+    )])
+    .radius(8.0)
+    .padding("10,8")
+    .prop("hoverBackground", json!("InteractionHoverBrush"))
+    .bind("tooltip", PluginUiV2Binding::path("$item.tooltip"))
+    .bind(
+        "background",
+        PluginUiV2Binding::expr("$item.id == selectedProjectRoot ? 'InteractionSelectedBrush' : 'transparent'"),
     )
-    .id("project_list")
-    .variant("repos")
-    .on("select", "select_project")
+    .local_on(
+        "click",
+        vec![PluginLocalAction::set_from("selectedProjectRoot", "$itemId")],
+    )
+    .on("click", "select_project")
     .context_menu(vec![
         ctx_action("project_ctx_direct", "直接启动"),
         ctx_action("project_ctx_rebuild", "重新编译并启动"),
@@ -1622,7 +1644,15 @@ pub fn build_workspace_tree() -> PluginUiNode {
         ctx_action("project_remove", "从列表移除"),
     ]);
 
-    let left_pane = ui::pane(vec![ui::grid(
+    let project_list = ui_v2::repeat("projectItems", "column", project_card_tpl)
+        .id("project_list")
+        .gap(2.0)
+        .key_field("id")
+        .prop("scrollable", json!(true))
+        .prop("emptyText", json!("尚未添加开发项目\n点击右上角「+」扫描大文件夹或添加单个项目目录"))
+        .padding("6");
+
+    let left_pane = ui_v2::pane(vec![ui_v2::grid(
         None,
         Some("Auto,Auto,Auto,*"),
         vec![
@@ -1633,101 +1663,177 @@ pub fn build_workspace_tree() -> PluginUiNode {
         ],
     )]);
 
-    // ── Middle Pane: Active Project Actions, Targets & Dependency Health ────
-    let project_header = ui::pane_header(vec![ui::column(
+    // ── Middle Pane: Actions, Targets, Collapsible Params & Dependency Check ─
+    let project_header = ui_v2::pane_header(vec![ui_v2::column(
         8.0,
         vec![
-            ui::grid(
-                Some("*,Auto,Auto"),
-                None,
+            ui_v2::flex_row(
+                6.0,
                 vec![
-                    ui::text_variant("", "title")
-                        .col(0)
-                        .bind("text", PluginUiBinding::path("selectedProjectName")),
-                    ui::badge_chip("", Some("code"))
-                        .col(1)
-                        .bind("text", PluginUiBinding::path("selectedFramework")),
-                    ui::button("切换栈", "ghost", "open_switch_ecosystem")
-                        .col(2)
+                    ui_v2::progress_ring(14.0, true)
+                        .visible(PluginUiV2Binding::any(vec![
+                            PluginUiV2Binding::path("isSelectedRunning"),
+                            PluginUiV2Binding::path("isBusy"),
+                        ])),
+                    ui_v2::text_variant("", "title")
+                        .grow(1.0)
+                        .bind("text", PluginUiV2Binding::path("selectedProjectName")),
+                    ui_v2::badge_chip("", Some("code"))
+                        .bind("text", PluginUiV2Binding::path("selectedFramework")),
+                    ui_v2::button("切换栈", "ghost", "open_switch_ecosystem")
                         .tooltip("当前目录包含多种语言栈，点击切换")
-                        .visible(PluginUiBinding::path("hasMultipleEcosystems")),
+                        .visible(PluginUiV2Binding::path("hasMultipleEcosystems")),
                 ],
-            )
-            .col_spacing(6.0),
-            ui::grid(
-                Some("*,Auto"),
-                None,
+            ),
+            ui_v2::flex_row(
+                6.0,
                 vec![
-                    ui::row(
+                    ui_v2::row(
                         6.0,
                         vec![
-                            ui::button("直接启动", "primary", "run_direct")
+                            ui_v2::button("直接启动", "primary", "run_direct")
+                                .bind(
+                                    "label",
+                                    PluginUiV2Binding::expr("activeAction == 'direct' ? '启动中…' : '直接启动'"),
+                                )
+                                .enabled(PluginUiV2Binding::path("isBusy").not())
+                                .local_on(
+                                    "click",
+                                    vec![
+                                        PluginLocalAction::set("isBusy", json!(true)),
+                                        PluginLocalAction::set("activeAction", json!("direct")),
+                                        PluginLocalAction::set("outputStatusText", json!("启动中…")),
+                                        PluginLocalAction::set("outputStatusTone", json!("warning")),
+                                    ],
+                                )
                                 .tooltip("后台直接启动目标项目，不阻塞界面，支持多项目并行")
-                                .visible(PluginUiBinding::path("isSelectedRunning").not()),
-                            ui::button("中断 / 停止", "primary", "stop_project")
+                                .visible(PluginUiV2Binding::path("isSelectedRunning").not()),
+                            ui_v2::button("中断 / 停止", "primary", "stop_project")
+                                .bind(
+                                    "label",
+                                    PluginUiV2Binding::expr("activeAction == 'stop' ? '停止中…' : '中断 / 停止'"),
+                                )
+                                .enabled(PluginUiV2Binding::path("isBusy").not())
+                                .local_on(
+                                    "click",
+                                    vec![
+                                        PluginLocalAction::set("isBusy", json!(true)),
+                                        PluginLocalAction::set("activeAction", json!("stop")),
+                                    ],
+                                )
                                 .tooltip("终止当前正在后台运行的项目进程")
-                                .visible(PluginUiBinding::path("isSelectedRunning")),
-                            ui::button("重新编译并启动", "secondary", "run_rebuild")
-                                .bind("label", PluginUiBinding::path("rebuildButtonLabel"))
+                                .visible(PluginUiV2Binding::path("isSelectedRunning")),
+                            ui_v2::button("重新编译并启动", "secondary", "run_rebuild")
+                                .bind(
+                                    "label",
+                                    PluginUiV2Binding::expr("activeAction == 'rebuild' ? '编译启动中…' : rebuildButtonLabel"),
+                                )
+                                .enabled(PluginUiV2Binding::path("isBusy").not())
+                                .local_on(
+                                    "click",
+                                    vec![
+                                        PluginLocalAction::set("isBusy", json!(true)),
+                                        PluginLocalAction::set("activeAction", json!("rebuild")),
+                                        PluginLocalAction::set("outputStatusText", json!("编译启动中…")),
+                                        PluginLocalAction::set("outputStatusTone", json!("warning")),
+                                    ],
+                                )
                                 .tooltip("先重新构建/编译，确认无错后再后台启动"),
                         ],
                     )
-                    .col(0),
-                    ui::row(
+                    .grow(1.0),
+                    ui_v2::row(
                         2.0,
                         vec![
-                            ui::icon_button("refresh", "重新检测依赖", "check_deps"),
-                            ui::icon_button("folder", "打开执行目录", "open_project_folder"),
-                            ui::icon_button("terminal", "在执行目录打开终端", "open_project_terminal"),
+                            ui_v2::icon_button("refresh", "重新检测依赖", "check_deps"),
+                            ui_v2::icon_button("folder", "打开执行目录", "open_project_folder"),
+                            ui_v2::icon_button("terminal", "在执行目录打开终端", "open_project_terminal"),
                         ],
-                    )
-                    .col(1),
+                    ),
                 ],
             ),
-            ui::row(
+            ui_v2::wrap(
                 6.0,
                 vec![
-                    ui::button("仅构建", "ghost", "run_build"),
-                    ui::button("安装/还原依赖", "ghost", "run_install_deps"),
-                    ui::button("运行测试", "ghost", "run_test"),
-                    ui::button("路径设置", "ghost", "open_settings"),
+                    ui_v2::button("仅构建", "ghost", "run_build")
+                        .bind(
+                            "label",
+                            PluginUiV2Binding::expr("activeAction == 'build' ? '构建中…' : '仅构建'"),
+                        )
+                        .enabled(PluginUiV2Binding::path("isBusy").not())
+                        .local_on(
+                            "click",
+                            vec![
+                                PluginLocalAction::set("isBusy", json!(true)),
+                                PluginLocalAction::set("activeAction", json!("build")),
+                                PluginLocalAction::set("outputStatusText", json!("构建中…")),
+                                PluginLocalAction::set("outputStatusTone", json!("warning")),
+                            ],
+                        ),
+                    ui_v2::button("安装/还原依赖", "ghost", "run_install_deps")
+                        .bind(
+                            "label",
+                            PluginUiV2Binding::expr("activeAction == 'install' ? '安装中…' : '安装/还原依赖'"),
+                        )
+                        .enabled(PluginUiV2Binding::path("isBusy").not())
+                        .local_on(
+                            "click",
+                            vec![
+                                PluginLocalAction::set("isBusy", json!(true)),
+                                PluginLocalAction::set("activeAction", json!("install")),
+                                PluginLocalAction::set("outputStatusText", json!("安装中…")),
+                                PluginLocalAction::set("outputStatusTone", json!("warning")),
+                            ],
+                        ),
+                    ui_v2::button("运行测试", "ghost", "run_test")
+                        .bind(
+                            "label",
+                            PluginUiV2Binding::expr("activeAction == 'test' ? '测试中…' : '运行测试'"),
+                        )
+                        .enabled(PluginUiV2Binding::path("isBusy").not())
+                        .local_on(
+                            "click",
+                            vec![
+                                PluginLocalAction::set("isBusy", json!(true)),
+                                PluginLocalAction::set("activeAction", json!("test")),
+                                PluginLocalAction::set("outputStatusText", json!("测试中…")),
+                                PluginLocalAction::set("outputStatusTone", json!("warning")),
+                            ],
+                        ),
+                    ui_v2::button("路径设置", "ghost", "open_settings"),
                 ],
             ),
         ],
     )])
     .padding("12,10,12,8");
 
-    let child_projects_banner = ui::banner("warning", "检测到父级项目目录", "")
+    let child_projects_banner = ui_v2::banner("warning", "检测到父级项目目录", "")
         .margin("10,8,10,0")
-        .bind("message", PluginUiBinding::path("childProjectsMessage"))
-        .visible(PluginUiBinding::path("hasChildProjectsBanner"))
-        .children(vec![ui::button(
-            "扫描并导入内部子项目",
-            "primary",
-            "scan_selected_folder",
-        )]);
+        .bind("message", PluginUiV2Binding::path("childProjectsMessage"))
+        .visible(PluginUiV2Binding::path("hasChildProjectsBanner"))
+        .children(vec![ui_v2::button("扫描并导入内部子项目", "primary", "scan_selected_folder")]);
 
-    let missing_banner = ui::banner("danger", "", "")
+    let missing_banner = ui_v2::banner("danger", "", "")
         .margin("10,8,10,0")
-        .bind("title", PluginUiBinding::path("missingDepTitle"))
-        .bind("message", PluginUiBinding::path("missingDepMessage"))
-        .visible(PluginUiBinding::path("hasMissingDeps"))
+        .bind("title", PluginUiV2Binding::path("missingDepTitle"))
+        .bind("message", PluginUiV2Binding::path("missingDepMessage"))
+        .visible(PluginUiV2Binding::path("hasMissingDeps"))
         .children(vec![
-            ui::button("复制安装命令", "secondary", "copy_fix_command")
-                .visible(PluginUiBinding::path("hasFixCommand")),
-            ui::button("配置工具路径", "secondary", "open_settings"),
+            ui_v2::button("复制安装命令", "secondary", "copy_fix_command")
+                .visible(PluginUiV2Binding::path("hasFixCommand")),
+            ui_v2::button("配置工具路径", "secondary", "open_settings"),
         ]);
 
-    let middle_body = ui::scroll(vec![ui::column(
+    let middle_body = ui_v2::scroll(vec![ui_v2::column(
         10.0,
         vec![
-            ui::card(
+            ui_v2::card(
                 "10",
-                vec![ui::column(
+                vec![ui_v2::column(
                     6.0,
                     vec![
-                        ui::text_variant("启动目标 / 脚本", "caption"),
-                        ui::list("targetItems", "selectedTarget", "暂无可用启动目标")
+                        ui_v2::text_variant("启动目标 / 脚本", "caption"),
+                        ui_v2::list("targetItems", "selectedTarget", "暂无可用启动目标")
                             .id("target_list")
                             .variant("files")
                             .max_height(155.0)
@@ -1735,73 +1841,63 @@ pub fn build_workspace_tree() -> PluginUiNode {
                     ],
                 )],
             ),
-            ui::card(
+            ui_v2::card(
                 "10",
-                vec![ui::column(
-                    8.0,
-                    vec![
-                        ui::text_variant("构建与运行参数", "caption"),
-                        ui::grid(
-                            Some("Auto,*"),
-                            None,
-                            vec![
-                                ui::text_variant("构建模式", "caption")
-                                    .col(0)
-                                    .align_v("center"),
-                                ui::segmented_stretch(
-                                    vec![
-                                        ui_option("Debug", "Debug"),
-                                        ui_option("Release", "Release"),
-                                    ],
-                                    "buildConfig",
-                                )
-                                .id("build_config")
-                                .col(1)
+                vec![ui_v2::expander(
+                    "构建与运行参数",
+                    true,
+                    vec![ui_v2::column(
+                        8.0,
+                        vec![
+                            ui_v2::flex_row(
+                                8.0,
+                                vec![
+                                    ui_v2::text_variant("构建模式", "caption").align_v("center"),
+                                    ui_v2::segmented_stretch(
+                                        vec![ui_option("Debug", "Debug"), ui_option("Release", "Release")],
+                                        "buildConfig",
+                                    )
+                                    .id("build_config")
+                                    .grow(1.0)
+                                    .on("change", "config_changed"),
+                                ],
+                            ),
+                            ui_v2::text_input("附加运行参数（如 --urls http://localhost:5000）", "extraArgs")
+                                .id("extra_args")
+                                .debounce_ms(300)
                                 .on("change", "config_changed"),
-                            ],
-                        )
-                        .col_spacing(8.0),
-                        ui::text_input(
-                            "附加运行参数（如 --urls http://localhost:5000）",
-                            "extraArgs",
-                        )
-                        .id("extra_args")
-                        .debounce_ms(300)
-                        .on("change", "config_changed"),
-                        ui::grid(
-                            Some("*,90"),
-                            None,
-                            vec![
-                                ui::toggle("重编译前彻底清理", "cleanBeforeBuild")
-                                    .id("clean_toggle")
-                                    .col(0)
-                                    .on("change", "config_changed"),
-                                ui::text_input("超时(秒)", "timeoutSecondsText")
-                                    .id("timeout_input")
-                                    .col(1)
-                                    .tooltip("单次命令最长等待秒数（10–600）")
-                                    .debounce_ms(300)
-                                    .on("change", "config_changed"),
-                            ],
-                        )
-                        .col_spacing(8.0),
-                    ],
+                            ui_v2::flex_row(
+                                8.0,
+                                vec![
+                                    ui_v2::toggle("重编译前彻底清理", "cleanBeforeBuild")
+                                        .id("clean_toggle")
+                                        .grow(1.0)
+                                        .on("change", "config_changed"),
+                                    ui_v2::number_input(10.0, 600.0, 10.0, "timeoutSecondsText")
+                                        .id("timeout_input")
+                                        .width(124.0)
+                                        .suffix("秒")
+                                        .tooltip("单次命令最长等待秒数（10–600）")
+                                        .on("change", "config_changed"),
+                                ],
+                            ),
+                        ],
+                    )],
                 )],
             ),
-            ui::card(
+            ui_v2::card(
                 "10",
-                vec![ui::column(
+                vec![ui_v2::column(
                     6.0,
                     vec![
-                        ui::grid(
-                            Some("*,Auto"),
-                            None,
+                        ui_v2::flex_row(
+                            8.0,
                             vec![
-                                ui::text_variant("底层依赖体检", "caption").col(0),
-                                ui::button("重新体检", "ghost", "check_deps").col(1),
+                                ui_v2::text_variant("底层依赖体检", "caption").grow(1.0),
+                                ui_v2::button("重新体检", "ghost", "check_deps"),
                             ],
                         ),
-                        ui::list("dependencyItems", "", "正在检测底层依赖…")
+                        ui_v2::list("dependencyItems", "", "正在检测底层依赖…")
                             .id("dependency_list")
                             .variant("files")
                             .max_height(180.0),
@@ -1812,146 +1908,154 @@ pub fn build_workspace_tree() -> PluginUiNode {
     )
     .padding("10,8,10,12")]);
 
-    let active_middle = ui::grid(
+    let active_middle = ui_v2::grid(
         None,
         Some("Auto,Auto,*"),
         vec![
             project_header.row(0),
-            ui::column(0.0, vec![child_projects_banner, missing_banner]).row(1),
+            ui_v2::column(0.0, vec![child_projects_banner, missing_banner]).row(1),
             middle_body.row(2),
         ],
     )
-    .visible(PluginUiBinding::path("hasSelectedProject"));
+    .visible(PluginUiV2Binding::path("hasSelectedProject"));
 
-    let empty_middle = ui::empty_state(
+    let empty_middle = ui_v2::empty_state(
         "code",
         "轻量启动本地开发项目",
         "支持 C#/.NET、前端、Rust、Go、Java、Python、Swift、Flutter、C/C++ 与 Docker。\n支持扫描大文件夹批量导入多个项目，自动识别执行目录与底层依赖。",
     )
     .children(vec![
-        ui::button("扫描并添加项目", "primary", "open_scan_dialog").icon("plus"),
-        ui::button("添加单个目录", "secondary", "add_project").icon("folder"),
+        ui_v2::button("扫描并添加项目", "primary", "open_scan_dialog").icon("plus"),
+        ui_v2::button("添加单个目录", "secondary", "add_project").icon("folder"),
     ])
-    .visible(PluginUiBinding::path("hasSelectedProject").not());
+    .visible(PluginUiV2Binding::path("hasSelectedProject").not());
 
-    let middle_pane = ui::pane(vec![ui::overlay(vec![active_middle, empty_middle])]);
+    let middle_pane = ui_v2::pane(vec![ui_v2::overlay(vec![active_middle, empty_middle])]);
 
-    // ── Right Pane: Compact Header (zero overlap), Dir+Command Bar & Output ──
-    let right_header = ui::pane_header(vec![ui::grid(
-        Some("Auto,*,Auto"),
-        None,
+    // ── Right Pane: Tabs + CodeBlock + Sortable History Table ────────────────
+    let output_actions = ui_v2::flex_row(
+        6.0,
         vec![
-            ui::segmented(
-                vec![ui_option("output", "运行输出"), ui_option("history", "历史")],
-                "rightTab",
-            )
-            .id("right_tab")
-            .col(0)
-            .on("change", "switch_right_tab"),
-            ui::spacer(8.0, 1.0).col(1),
-            ui::row(
-                4.0,
-                vec![
-                    ui::badge("", "neutral")
-                        .bind("text", PluginUiBinding::path("outputStatusText"))
-                        .bind("tone", PluginUiBinding::path("outputStatusTone")),
-                    ui::button("刷新日志", "ghost", "refresh_logs")
-                        .visible(PluginUiBinding::path("hasActiveJob")),
-                    ui::button("复制日志", "ghost", "copy_output"),
-                    ui::button("清空", "ghost", "clear_output"),
-                ],
-            )
-            .col(2),
+            ui_v2::badge("", "neutral")
+                .bind("text", PluginUiV2Binding::path("outputStatusText"))
+                .bind("tone", PluginUiV2Binding::path("outputStatusTone")),
+            ui_v2::spacer(4.0, 1.0).grow(1.0),
+            ui_v2::button("刷新日志", "ghost", "refresh_logs")
+                .visible(PluginUiV2Binding::path("hasActiveJob")),
+            ui_v2::button("复制日志", "ghost", "copy_output"),
+            ui_v2::button("清空", "ghost", "clear_output"),
         ],
     )
-    .col_spacing(8.0)])
-    .padding("12,10,12,8");
+    .padding("10,0,10,6");
 
-    let cmd_bar = ui::card(
+    let cmd_bar = ui_v2::card(
         "10",
-        vec![ui::column(
+        vec![ui_v2::column(
             6.0,
             vec![
-                ui::grid(
-                    Some("*,Auto"),
-                    None,
+                ui_v2::flex_row(
+                    8.0,
                     vec![
-                        ui::text_variant("", "caption")
-                            .col(0)
+                        ui_v2::text_variant("", "caption")
+                            .grow(1.0)
                             .align_v("center")
-                            .bind("text", PluginUiBinding::path("targetWorkDirLabel")),
-                        ui::row(
-                            4.0,
-                            vec![
-                                ui::button("复制命令", "ghost", "copy_command"),
-                                ui::button("终端启动", "secondary", "launch_in_terminal")
-                                    .icon("terminal")
-                                    .tooltip("复制命令并在执行目录打开终端，适合长驻服务与交互程序"),
-                            ],
-                        )
-                        .col(1),
+                            .bind("tooltip", PluginUiV2Binding::path("targetWorkDir"))
+                            .bind("text", PluginUiV2Binding::path("targetWorkDirLabel")),
+                        ui_v2::button("终端启动", "secondary", "launch_in_terminal")
+                            .icon("terminal")
+                            .tooltip("复制命令并在执行目录打开终端，适合长驻服务与交互程序"),
                     ],
-                )
-                .col_spacing(8.0),
-                ui::text("")
-                    .prop("monospace", json!(true))
-                    .prop("fontSize", json!(12))
-                    .prop("selectable", json!(true))
-                    .bind("text", PluginUiBinding::path("commandPreview")),
+                ),
+                ui_v2::code_block("commandPreview", "shell"),
             ],
         )],
     )
-    .margin("10,8,10,0")
-    .visible(PluginUiBinding::path("hasSelectedProject"));
+    .margin("10,0,10,8")
+    .visible(PluginUiV2Binding::path("hasSelectedProject"));
 
-    let diagnostic_banner = ui::banner("danger", "", "")
-        .margin("10,8,10,0")
-        .bind("title", PluginUiBinding::path("diagnosticTitle"))
-        .bind("message", PluginUiBinding::path("diagnosticReason"))
-        .visible(PluginUiBinding::path("hasDiagnostic"))
+    let diagnostic_banner = ui_v2::banner("danger", "", "")
+        .margin("10,0,10,8")
+        .bind("title", PluginUiV2Binding::path("diagnosticTitle"))
+        .bind("message", PluginUiV2Binding::path("diagnosticReason"))
+        .visible(PluginUiV2Binding::path("hasDiagnostic"))
         .children(vec![
-            ui::button("重新编译并启动", "primary", "run_rebuild")
-                .visible(PluginUiBinding::path("suggestRebuild")),
-            ui::button("安装依赖", "primary", "run_install_deps")
-                .visible(PluginUiBinding::path("suggestInstallDeps")),
-            ui::button("复制修复命令", "secondary", "copy_fix_command")
-                .visible(PluginUiBinding::path("hasFixCommand")),
-            ui::button("配置路径", "secondary", "open_settings")
-                .visible(PluginUiBinding::path("suggestSettings")),
-            ui::button("终端启动", "secondary", "launch_in_terminal")
-                .visible(PluginUiBinding::path("suggestTerminal")),
+            ui_v2::button("重新编译并启动", "primary", "run_rebuild")
+                .bind(
+                    "label",
+                    PluginUiV2Binding::expr("activeAction == 'rebuild' ? '编译启动中…' : '重新编译并启动'"),
+                )
+                .enabled(PluginUiV2Binding::path("isBusy").not())
+                .local_on(
+                    "click",
+                    vec![
+                        PluginLocalAction::set("isBusy", json!(true)),
+                        PluginLocalAction::set("activeAction", json!("rebuild")),
+                        PluginLocalAction::set("outputStatusText", json!("编译启动中…")),
+                        PluginLocalAction::set("outputStatusTone", json!("warning")),
+                    ],
+                )
+                .visible(PluginUiV2Binding::path("suggestRebuild")),
+            ui_v2::button("安装依赖", "primary", "run_install_deps")
+                .bind(
+                    "label",
+                    PluginUiV2Binding::expr("activeAction == 'install' ? '安装中…' : '安装依赖'"),
+                )
+                .enabled(PluginUiV2Binding::path("isBusy").not())
+                .local_on(
+                    "click",
+                    vec![
+                        PluginLocalAction::set("isBusy", json!(true)),
+                        PluginLocalAction::set("activeAction", json!("install")),
+                        PluginLocalAction::set("outputStatusText", json!("安装中…")),
+                        PluginLocalAction::set("outputStatusTone", json!("warning")),
+                    ],
+                )
+                .visible(PluginUiV2Binding::path("suggestInstallDeps")),
+            ui_v2::button("复制修复命令", "secondary", "copy_fix_command")
+                .visible(PluginUiV2Binding::path("hasFixCommand")),
+            ui_v2::button("配置路径", "secondary", "open_settings")
+                .visible(PluginUiV2Binding::path("suggestSettings")),
+            ui_v2::button("终端启动", "secondary", "launch_in_terminal")
+                .visible(PluginUiV2Binding::path("suggestTerminal")),
         ]);
 
-    let output_body = ui::scroll(vec![ui::card(
-        "12",
-        vec![ui::text("")
-            .prop("monospace", json!(true))
-            .prop("selectable", json!(true))
-            .prop("wrap", json!(true))
-            .bind("text", PluginUiBinding::path("outputText"))],
-    )
-    .padding("10,8,10,12")])
-    .visible(PluginUiBinding::equals("rightTab", json!("output")));
-
-    let history_body = ui::list("historyItems", "selectedHistoryId", "暂无运行历史记录")
-        .id("history_list")
-        .variant("history")
-        .padding("8,6,8,8")
-        .on("select", "select_history")
-        .visible(PluginUiBinding::equals("rightTab", json!("history")));
-
-    let right_pane = ui::pane(vec![ui::grid(
+    let output_tab = ui_v2::grid(
         None,
         Some("Auto,Auto,Auto,*"),
         vec![
-            right_header.row(0),
+            output_actions.row(0),
             cmd_bar.row(1),
             diagnostic_banner.row(2),
-            ui::overlay(vec![output_body, history_body]).row(3),
+            ui_v2::code_block("outputText", "log")
+                .margin("10,0,10,12")
+                .row(3),
         ],
-    )]);
+    )
+    .tab("output", "运行输出");
 
-    ui::workspace_split(
+    let history_tab = ui_v2::table(
+        "historyItems",
+        "selectedHistoryId",
+        vec![
+            json!({ "key": "title", "title": "项目与模式", "width": "1.6*", "sortable": true }),
+            json!({ "key": "badge", "title": "状态", "width": "72", "sortable": true, "align": "center" }),
+            json!({ "key": "subtitle", "title": "摘要", "width": "1.4*", "sortable": false }),
+        ],
+    )
+    .id("history_list")
+    .margin("10,0,10,12")
+    .on("select", "select_history")
+    .tab("history", "历史");
+
+    let right_tabs = ui_v2::tabs("rightTab", vec![output_tab, history_tab])
+        .id("right_tab")
+        .prop("headerPadding", json!("12,10,12,8"))
+        .local_on("change", vec![PluginLocalAction::set_from("rightTab", "$value")])
+        .on("change", "switch_right_tab");
+
+    let right_pane = ui_v2::pane(vec![right_tabs]);
+
+    ui_v2::workspace_split(
         &["250", "350", "*"],
         &[210.0, 300.0, 360.0],
         vec![left_pane, middle_pane, right_pane],

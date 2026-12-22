@@ -1,3 +1,3 @@
 # Mac Explorer Plugin Artifact Checksum
-a805e7aeddae69ab1db25e11ffb17764567363ca27d3263a0345393eb040ffce  folder-asset-picker-1.0.0.mexplug
-# mexplug-pack output: /Users/jiangxinji/Documents/Mac-Explorer-Plugins/artifacts/folder-asset-picker/folder-asset-picker-1.0.0.mexplug (sha256: a805e7aeddae69ab1db25e11ffb17764567363ca27d3263a0345393eb040ffce)
+7a8d2db04ba92b27aac8b9a6eab87fe3efc5af4f909d1969f28010a59942da05  folder-asset-picker-2.0.2.mexplug
+# mexplug-pack output: /Users/jiangxinji/Documents/Mac-Explorer-Plugins/artifacts/folder-asset-picker/folder-asset-picker-2.0.2.mexplug (sha256: 7a8d2db04ba92b27aac8b9a6eab87fe3efc5af4f909d1969f28010a59942da05)

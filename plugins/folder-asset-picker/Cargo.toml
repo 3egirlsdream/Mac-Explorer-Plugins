@@ -1,7 +1,9 @@
 [package]
 name = "folder_asset_picker"
-version = "1.0.0"
+version = "2.0.2"
 edition = "2021"
+license = "MIT"
+description = "MacExplorer API v4 / A2UI v2 Iconify asset picker with responsive_grid, repeat, imageUrl, and drop_zone"
 
 [lib]
 crate-type = ["cdylib"]

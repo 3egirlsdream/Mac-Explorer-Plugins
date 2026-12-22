@@ -35,15 +35,22 @@ fn handle(action: &str, req_bytes: &[u8]) -> Result<Vec<u8>, String> {
             serde_json::to_vec(&invoke_dynamic_menu(&req)).map_err(|e| e.to_string())
         }
         "open_surface" => {
-            let req: PluginSurfaceEventRequest =
+            let req: PluginSurfaceV2EventRequest =
                 serde_json::from_slice(req_bytes).map_err(|e| e.to_string())?;
             let surface = ui_workspace::open_workspace(&req)?;
             serde_json::to_vec(&surface).map_err(|e| e.to_string())
         }
         "surface_event" => {
-            let req: PluginSurfaceEventRequest =
+            let req: PluginSurfaceV2EventRequest =
                 serde_json::from_slice(req_bytes).map_err(|e| e.to_string())?;
-            let upd = ui_workspace::handle_surface_event(&req)?;
+            let upd = match ui_workspace::handle_surface_event(&req) {
+                Ok(u) => u,
+                Err(msg) => SurfaceV2Patch::new()
+                    .set("isBusy", json!(false))
+                    .set("activeAction", json!(""))
+                    .toast(format!("操作失败：{msg}"), "danger")
+                    .build(),
+            };
             serde_json::to_vec(&upd).map_err(|e| e.to_string())
         }
         "prepare" => {
@@ -262,7 +269,8 @@ fn prepare_command(inv: &PluginInvocation) -> Result<PluginPreparation, String> 
                 payload.insert("target".into(), json!(t));
             }
         }
-        let dummy = PluginSurfaceEventRequest {
+        let dummy = PluginSurfaceV2EventRequest {
+            surface_version: A2UI_VERSION,
             invocation: inv.clone(),
             surface_id: ui_workspace::SURFACE_ID.into(),
             action_id: "open_surface".into(),
@@ -273,7 +281,7 @@ fn prepare_command(inv: &PluginInvocation) -> Result<PluginPreparation, String> 
             form_values: None,
         };
         let surface = ui_workspace::open_workspace(&dummy)?;
-        return Ok(PluginPreparation::with_surface(surface));
+        return Ok(PluginPreparation::with_surface_v2(surface));
     }
 
     // `quick-launch` and `rebuild-launch` execute directly with zero extra modal friction
@@ -733,7 +741,8 @@ mod tests {
                 // 1. Open workspace via open_surface with a projectRoot payload
                 let mut payload = BTreeMap::new();
                 payload.insert("projectRoot".into(), json!("/Users/dev/DemoApp"));
-                let open_req = PluginSurfaceEventRequest {
+                let open_req = PluginSurfaceV2EventRequest {
+                    surface_version: A2UI_VERSION,
                     invocation: PluginInvocation {
                         invocation_id: "inv1".into(),
                         command_id: String::new(),
@@ -751,6 +760,7 @@ mod tests {
                     form_values: None,
                 };
                 let surface = ui_workspace::open_workspace(&open_req).unwrap();
+                assert_eq!(surface.a2_ui_version, A2UI_VERSION);
                 let send_keys = surface.send_data_keys.as_ref().expect("send_data_keys must be set");
                 assert!(!send_keys.contains(&"outputText".to_string()));
                 assert_eq!(surface.data_model.as_ref().unwrap()["selectedProjectName"], json!("DemoApp"));
@@ -760,7 +770,7 @@ mod tests {
                 dm.insert("selectedProjectRoot".into(), json!("/Users/dev/DemoApp"));
                 dm.insert("buildConfig".into(), json!("Debug"));
                 dm.insert("commandPreview".into(), json!("dotnet run --no-build -c Debug --project Demo.csproj"));
-                let run_req = PluginSurfaceEventRequest {
+                let run_req = PluginSurfaceV2EventRequest {
                     action_id: "run_rebuild".into(),
                     payload: None,
                     data_model: Some(dm.clone()),
@@ -772,7 +782,7 @@ mod tests {
                 assert!(patch["outputText"].as_str().unwrap().contains("App started!"));
 
                 // 3. Trigger launch_in_terminal -> copy_text + open_terminal host actions
-                let term_req = PluginSurfaceEventRequest {
+                let term_req = PluginSurfaceV2EventRequest {
                     action_id: "launch_in_terminal".into(),
                     payload: None,
                     data_model: Some(dm),
@@ -1292,7 +1302,8 @@ mod tests {
                 let mut dm = BTreeMap::new();
                 dm.insert("runningCount".into(), json!(0));
                 dm.insert("isSelectedRunning".into(), json!(false));
-                let timer_req = PluginSurfaceEventRequest {
+                let timer_req = PluginSurfaceV2EventRequest {
+                    surface_version: A2UI_VERSION,
                     invocation: PluginInvocation {
                         invocation_id: "t".into(),
                         command_id: String::new(),

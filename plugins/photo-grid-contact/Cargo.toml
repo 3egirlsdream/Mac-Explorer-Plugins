@@ -1,7 +1,9 @@
 [package]
 name = "photo_grid_contact"
-version = "1.0.0"
+version = "2.0.2"
 edition = "2021"
+license = "MIT"
+description = "MacExplorer API v4 / A2UI v2 photo grid slicer and EXIF contact sheet studio"
 
 [lib]
 crate-type = ["cdylib"]
