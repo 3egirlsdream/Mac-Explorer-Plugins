@@ -1,3 +1,1 @@
-# Mac Explorer Plugin Artifact Checksum
 a501e8be3b2281a0c03fac4a1eca56f6a24863769672bffde5e15654240406b2  ai-image-helper-1.0.0.mexplug
-# mexplug-pack output: /Users/jiangxinji/Documents/Mac-Explorer-Plugins/artifacts/ai-image-helper/ai-image-helper-1.0.0.mexplug (sha256: a501e8be3b2281a0c03fac4a1eca56f6a24863769672bffde5e15654240406b2)

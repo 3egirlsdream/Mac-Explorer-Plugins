@@ -1,3 +1,1 @@
-# Mac Explorer Plugin Artifact Checksum
 3c0dd277ca6d436db0c32f7db6920b3c70b3e19197fb7d879f0cb62e95f8adb9  cover-studio-2.0.2.mexplug
-# mexplug-pack output: /Users/jiangxinji/Documents/Mac-Explorer-Plugins/artifacts/cover-studio/cover-studio-2.0.2.mexplug (sha256: 3c0dd277ca6d436db0c32f7db6920b3c70b3e19197fb7d879f0cb62e95f8adb9)

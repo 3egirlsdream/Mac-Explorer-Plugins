@@ -1,3 +1,1 @@
-# Mac Explorer Plugin Artifact Checksum
 b42448926f8dd4bda4f6a37412040ba06711c2f03834dfbbbf64188cd27299e2  photo-grid-contact-2.0.2.mexplug
-# mexplug-pack output: /Users/jiangxinji/Documents/Mac-Explorer-Plugins/artifacts/photo-grid-contact/photo-grid-contact-2.0.2.mexplug (sha256: b42448926f8dd4bda4f6a37412040ba06711c2f03834dfbbbf64188cd27299e2)

@@ -1,3 +1,1 @@
-# Mac Explorer Plugin Artifact Checksum
 912ac58806dd898035cf425c3c9c4959cf9c3be9a75d0fe18df7f261d4ebeeb5  svn-workspace-2.0.2.mexplug
-# mexplug-pack output: /Users/jiangxinji/Documents/Mac-Explorer-Plugins/artifacts/svn-workspace/svn-workspace-2.0.2.mexplug (sha256: 912ac58806dd898035cf425c3c9c4959cf9c3be9a75d0fe18df7f261d4ebeeb5)

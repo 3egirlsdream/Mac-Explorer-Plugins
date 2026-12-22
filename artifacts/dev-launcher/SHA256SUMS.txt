@@ -1,3 +1,1 @@
-# Mac Explorer Plugin Artifact Checksum
 620bf089f720af65a3c8e0d94de6a760619310fe06970adbbfff3b6b750723fa  dev-launcher-2.0.1.mexplug
-# mexplug-pack output: /Users/jiangxinji/Documents/Mac-Explorer-Plugins/artifacts/dev-launcher/dev-launcher-2.0.1.mexplug (sha256: 620bf089f720af65a3c8e0d94de6a760619310fe06970adbbfff3b6b750723fa)

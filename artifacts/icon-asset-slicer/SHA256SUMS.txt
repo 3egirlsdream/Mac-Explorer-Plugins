@@ -1,3 +1,1 @@
-# Mac Explorer Plugin Artifact Checksum
 6d8ac89b29f9a2c781a8147a763d9f963e15e25ac1d520f56781287989c56c3b  icon-asset-slicer-1.0.0.mexplug
-# mexplug-pack output: /Users/jiangxinji/Documents/Mac-Explorer-Plugins/artifacts/icon-asset-slicer/icon-asset-slicer-1.0.0.mexplug (sha256: 6d8ac89b29f9a2c781a8147a763d9f963e15e25ac1d520f56781287989c56c3b)

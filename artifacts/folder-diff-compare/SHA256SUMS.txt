@@ -1,3 +1,1 @@
-# Mac Explorer Plugin Artifact Checksum
 ffc1e927b30823f3be626c08470d22107eca084d0e8a5d043a7799237ca537cd  folder-diff-compare-1.0.0.mexplug
-# mexplug-pack output: /Users/jiangxinji/Documents/Mac-Explorer-Plugins/artifacts/folder-diff-compare/folder-diff-compare-1.0.0.mexplug (sha256: ffc1e927b30823f3be626c08470d22107eca084d0e8a5d043a7799237ca537cd)

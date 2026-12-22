@@ -1,3 +1,1 @@
-# Mac Explorer Plugin Artifact Checksum
 f5e4605b814cdc181c72d7cb124e21839a1b0e1bc039c4fdf04a06a1d729c568  image-compare-2.0.2.mexplug
-# mexplug-pack output: /Users/jiangxinji/Documents/Mac-Explorer-Plugins/artifacts/image-compare/image-compare-2.0.2.mexplug (sha256: f5e4605b814cdc181c72d7cb124e21839a1b0e1bc039c4fdf04a06a1d729c568)

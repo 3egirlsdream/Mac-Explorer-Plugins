@@ -1,3 +1,1 @@
-# Mac Explorer Plugin Artifact Checksum
 5b8786a7e1c8b28b12a4cfac9b21c91b91b926f285233fe92d3b712a90a45a8e  shot-beautifier-2.0.0.mexplug
-# mexplug-pack output: /Users/jiangxinji/Documents/Mac-Explorer-Plugins/artifacts/shot-beautifier/shot-beautifier-2.0.0.mexplug (sha256: 5b8786a7e1c8b28b12a4cfac9b21c91b91b926f285233fe92d3b712a90a45a8e)
