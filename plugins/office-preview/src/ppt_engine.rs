@@ -11,7 +11,7 @@ use crate::canvas_theme::{
     with_alpha, wrap_text_lines, CANVAS_DIVIDER, CANVAS_INK, CANVAS_MUTED, CANVAS_SUBTLE,
     PAPER_BG, PPT_ORANGE, PPT_ORANGE_SOFT,
 };
-use crate::router::{ensure_parent_dir, file_name_of, join_virtual};
+use crate::router::{file_name_of, join_virtual};
 
 /// Default 16:9 slide size in EMU (12,192,000 × 6,858,000).
 const DEFAULT_SLIDE_CX: f64 = 12_192_000.0;
@@ -1582,7 +1582,7 @@ fn extract_media_subset(
         let Ok(vp) = join_virtual(media_dir, &fname) else {
             continue;
         };
-        if ensure_parent_dir(&vp).is_ok() && std::fs::write(&vp, &data).is_ok() {
+        if crate::router::write_bytes_chunked(&vp, &data).is_ok() {
             out_map.insert((*zip_path).to_string(), vp);
         }
     }

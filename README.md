@@ -51,7 +51,7 @@ cargo test --workspace
 | 视觉与画布 | `photo-grid-contact` | 九宫格切图与胶片联系表 | 九宫格/3:4 切图 + 读取 EXIF 拼胶片联系表 |
 | 视觉与画布 | `code-card-snap` | 代码与笔记颜值卡片 | 代码/Markdown 转带窗口样式与语法着色的分享长图 |
 | 视觉与画布 | `icon-asset-slicer` | 全套图标与表情包切图机 | 主色自动推荐底色、圆角/留白/方形裁剪实时合成与多尺寸网格预览（macOS/iOS/Web/微信） |
-| 文档与媒体 | [`office-preview`](./plugins/office-preview) | office预览拓展 | Word 分页 Markdown（大图自动压缩内联）、统一传统 Excel 多 Sheet 网格（浅/深色切换）、PPT 幻灯片工作台与 `preview-v1` 快速预览 |
+| 文档与媒体 | [`office-preview`](./plugins/office-preview) | office预览拓展 | 超级预览与信息面板专用：Word 分页滚动（大图自动压缩）、传统 Excel 可选文字细网格、PPT 完整/简版工作台与 HiDPI `preview-v1` 兜底 |
 | 文档与媒体 | `pdf-watermark-shield` | PDF 防泄密满屏水印 | PDF 拆页铺满斜向自定义防盗水印并合并回新 PDF |
 | 文档与媒体 | `video-contact-sheet` | 视频剧情缩略图墙 | 实时画布预览、自由行列（2–6）、调色/水印/时间码与多视频抽帧合成 |
 | 网络与 AI | `quick-upload-link` | 图床与文件快传 | 可选压 WebP + 自定义 HTTP 上传、可调色分享 QR、多格式一键复制与历史搜索 |

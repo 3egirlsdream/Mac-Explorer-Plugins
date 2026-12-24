@@ -3,18 +3,17 @@ use serde_json::{json, Value};
 
 use crate::canvas_theme::EXCEL_GREEN;
 use crate::excel_engine::{
-    build_sheet_window, ParsedWorkbook, EXCEL_GRID_COLS_PER_PAGE, EXCEL_GRID_ROWS_PER_PAGE,
+    build_sheet_window_with_mode, ParsedWorkbook, EXCEL_COMPACT_ROWS_PER_PAGE,
+    EXCEL_TABLE_COLS_PER_PAGE, EXCEL_TABLE_ROWS_PER_PAGE,
 };
-use crate::ui::common::{format_badge, meta_text, meta_text_bound};
+use crate::ui::common::{format_badge, meta_text_bound};
 
 const SEND_KEYS: &[&str] = &[
     "activeSheet",
     "rowPage",
     "colPage",
     "searchQuery",
-    "gridTheme",
-    "renderSeq",
-    "gridResetSeq",
+    "surfaceMode",
 ];
 
 pub fn build_excel_surface(
@@ -23,17 +22,33 @@ pub fn build_excel_surface(
     row_page: usize,
     col_page: usize,
     search_query: &str,
-    grid_image_path: &str,
+) -> PluginSurfaceV2Schema {
+    build_excel_surface_with_mode(wb, active_sheet, row_page, col_page, search_query, false)
+}
+
+pub fn build_excel_surface_with_mode(
+    wb: &ParsedWorkbook,
+    active_sheet: usize,
+    row_page: usize,
+    col_page: usize,
+    search_query: &str,
+    compact: bool,
 ) -> PluginSurfaceV2Schema {
     let safe_idx = active_sheet.min(wb.sheets.len().saturating_sub(1));
     let sheet = &wb.sheets[safe_idx];
-    let window = build_sheet_window(
+    let row_size = if compact {
+        EXCEL_COMPACT_ROWS_PER_PAGE
+    } else {
+        EXCEL_TABLE_ROWS_PER_PAGE
+    };
+    let window = build_sheet_window_with_mode(
         sheet,
         row_page,
-        EXCEL_GRID_ROWS_PER_PAGE,
+        row_size,
         col_page,
-        EXCEL_GRID_COLS_PER_PAGE,
+        EXCEL_TABLE_COLS_PER_PAGE,
         search_query,
+        compact,
     );
 
     let sheet_items: Vec<Value> = wb
@@ -50,6 +65,118 @@ pub fn build_excel_surface(
         })
         .collect();
 
+    let sheet_tab = PluginUiV2Node::new("box")
+        .padding(if compact { "10,0" } else { "14,0" })
+        .height(if compact { 28.0 } else { 30.0 })
+        .cursor("hand")
+        .bind(
+            "background",
+            PluginUiV2Binding::expr("$item.index == activeSheet ? 'SurfaceElevatedBrush' : 'transparent'"),
+        )
+        .on("click", "excel_sheet_select")
+        .prop("payload", json!({ "sheetIndex": { "$bind": "$item.index" } }))
+        .children(vec![ui_v2::dock(vec![
+            ui_v2::box_node(vec![ui_v2::spacer(0.0, 2.5)])
+                .height(2.5)
+                .bg("SuccessBrush")
+                .visible(PluginUiV2Binding::expr("$item.index == activeSheet"))
+                .dock("bottom"),
+            ui_v2::box_node(vec![ui_v2::row(
+                5.0,
+                vec![
+                    ui_v2::text_bind(PluginUiV2Binding::path("$item.name"))
+                        .font_size(if compact { 11.0 } else { 12.0 })
+                        .bind(
+                            "fontWeight",
+                            PluginUiV2Binding::expr("$item.index == activeSheet ? 'semibold' : 'regular'"),
+                        )
+                        .bind(
+                            "color",
+                            PluginUiV2Binding::expr("$item.index == activeSheet ? 'SuccessBrush' : 'TextSecondaryBrush'"),
+                        ),
+                    ui_v2::badge("", "warning")
+                        .bind("text", PluginUiV2Binding::path("$item.badge"))
+                        .visible(PluginUiV2Binding::not_empty("$item.badge"))
+                        .font_size(10.0),
+                ],
+            )])
+            .align_v("center")
+            .padding("0,2"),
+        ])]);
+
+    let sheet_strip = PluginUiV2Node::new("repeat")
+        .prop("layout", json!("row"))
+        .prop("gap", json!(2.0))
+        .prop("keyField", json!("id"))
+        .prop("scrollable", json!(true))
+        .bind("items", PluginUiV2Binding::path("sheets"))
+        .template(sheet_tab)
+        .grow(1.0);
+
+    let excel_table = PluginUiV2Node::new("table")
+        .prop("variant", json!("excel"))
+        .prop("selectableText", json!(true))
+        .prop("horizontalScroll", json!("auto"))
+        .prop("highlightFirstRow", json!(true))
+        .prop("clientSort", json!(true))
+        .prop("keyField", json!("id"))
+        .prop("emptyText", json!("此工作表为空"))
+        .bind("columns", PluginUiV2Binding::path("tableColumns"))
+        .bind("items", PluginUiV2Binding::path("tableRows"))
+        .grow(1.0);
+
+    let summary = build_window_summary(wb, safe_idx, &window, compact);
+
+    if compact {
+        let mini_header = ui_v2::box_node(vec![ui_v2::flex_row(
+            6.0,
+            vec![
+                format_badge(&wb.format_badge, EXCEL_GREEN),
+                meta_text_bound(PluginUiV2Binding::path("windowSummary")).grow(1.0),
+            ],
+        )])
+        .bg("SurfaceMutedBrush")
+        .padding("8,5");
+
+        let mut children = vec![mini_header.dock("top"), ui_v2::divider(false).dock("top")];
+        if wb.sheets.len() > 1 {
+            let mini_footer = ui_v2::pane_footer(vec![ui_v2::flex_row(
+                4.0,
+                vec![
+                    sheet_strip,
+                    meta_text_bound(PluginUiV2Binding::template(
+                        "{activeSheetNum}/{sheetCount}",
+                    )),
+                ],
+            )])
+            .padding("6,0");
+            children.push(mini_footer.dock("bottom"));
+            children.push(ui_v2::divider(false).dock("bottom"));
+        }
+        children.push(excel_table);
+
+        return PluginSurfaceV2Schema::new("office-excel", &wb.title)
+            .presentation("tab")
+            .send_data_keys(SEND_KEYS)
+            .data("surfaceMode", json!("compact"))
+            .data("activeSheet", json!(safe_idx))
+            .data("activeSheetNum", json!(safe_idx + 1))
+            .data("activeSheetStr", json!(safe_idx.to_string()))
+            .data("sheetCount", json!(wb.sheets.len()))
+            .data("sheets", Value::Array(sheet_items))
+            .data("rowPage", json!(window.row_page))
+            .data("rowPageCount", json!(window.row_page_count))
+            .data("colPage", json!(window.col_page))
+            .data("colPageCount", json!(window.col_page_count))
+            .data("colRangeLabel", json!(window.col_range_label))
+            .data("rowRangeLabel", json!(window.row_range_label))
+            .data("windowSummary", json!(summary))
+            .data("searchQuery", json!(search_query))
+            .data("tableColumns", Value::Array(window.columns))
+            .data("tableRows", Value::Array(window.rows))
+            .root(ui_v2::pane(vec![ui_v2::dock(children)]));
+    }
+
     let sheet_select_options: Vec<Value> = wb
         .sheets
         .iter()
@@ -62,12 +189,7 @@ pub fn build_excel_surface(
         })
         .collect();
 
-    let theme_options = vec![
-        json!({ "value": "light", "label": "浅色" }),
-        json!({ "value": "dark", "label": "深色" }),
-    ];
-
-    // ── Header toolbar (single traditional Excel mode + sheet theme toggle) ──
+    // ── Header toolbar (single unified traditional Excel view; auto-syncs host theme) ──
     let header = ui_v2::pane_header(vec![ui_v2::flex_row(
         8.0,
         vec![
@@ -81,12 +203,11 @@ pub fn build_excel_surface(
                 .width(210.0)
                 .debounce_ms(220)
                 .on("change", "excel_search"),
-            ui_v2::segmented(theme_options, "gridTheme").on("change", "excel_theme"),
         ],
     )])
     .padding("12,8");
 
-    // ── Formula / window info bar ────────────────────────────────────────────
+    // ── Formula / summary strip (paging controls appear only when genuinely needed) ──
     let info_bar = ui_v2::box_node(vec![ui_v2::flex_row(
         8.0,
         vec![
@@ -130,71 +251,14 @@ pub fn build_excel_surface(
                         .prop("size", json!("compact"))
                         .enabled(PluginUiV2Binding::expr("rowPage + 1 < rowPageCount")),
                 ],
-            ),
+            )
+            .visible(PluginUiV2Binding::expr("rowPageCount > 1")),
         ],
     )])
     .bg("SurfaceMutedBrush")
     .padding("12,5");
 
-    // ── Single unified full-bleed Excel spreadsheet grid (theme-aware outer bg) ──
-    let grid_view = ui_v2::box_node(vec![ui_v2::zoom_viewport(
-        "gridZoom",
-        "gridResetSeq",
-        vec![ui_v2::image_path("contain", PluginUiV2Binding::path("gridImagePath"))],
-    )])
-    .bg("WorkspaceContentBrush")
-    .padding("0")
-    .grow(1.0);
-
-    // ── Authentic traditional Excel bottom sheet tab bar ─────────────────────
-    let sheet_tab = PluginUiV2Node::new("box")
-        .padding("14,0")
-        .height(30.0)
-        .cursor("hand")
-        .bind(
-            "background",
-            PluginUiV2Binding::expr("$item.index == activeSheet ? 'SurfaceElevatedBrush' : 'transparent'"),
-        )
-        .on("click", "excel_sheet_select")
-        .prop("payload", json!({ "sheetIndex": { "$bind": "$item.index" } }))
-        .children(vec![ui_v2::dock(vec![
-            ui_v2::box_node(vec![ui_v2::spacer(0.0, 2.5)])
-                .height(2.5)
-                .bg("SuccessBrush")
-                .visible(PluginUiV2Binding::expr("$item.index == activeSheet"))
-                .dock("bottom"),
-            ui_v2::box_node(vec![ui_v2::row(
-                5.0,
-                vec![
-                    ui_v2::text_bind(PluginUiV2Binding::path("$item.name"))
-                        .font_size(12.0)
-                        .bind(
-                            "fontWeight",
-                            PluginUiV2Binding::expr("$item.index == activeSheet ? 'semibold' : 'regular'"),
-                        )
-                        .bind(
-                            "color",
-                            PluginUiV2Binding::expr("$item.index == activeSheet ? 'SuccessBrush' : 'TextSecondaryBrush'"),
-                        ),
-                    ui_v2::badge("", "warning")
-                        .bind("text", PluginUiV2Binding::path("$item.badge"))
-                        .visible(PluginUiV2Binding::not_empty("$item.badge"))
-                        .font_size(10.0),
-                ],
-            )])
-            .align_v("center")
-            .padding("0,2"),
-        ])]);
-
-    let sheet_strip = PluginUiV2Node::new("repeat")
-        .prop("layout", json!("row"))
-        .prop("gap", json!(2.0))
-        .prop("keyField", json!("id"))
-        .prop("scrollable", json!(true))
-        .bind("items", PluginUiV2Binding::path("sheets"))
-        .template(sheet_tab)
-        .grow(1.0);
-
+    // ── Bottom traditional Excel sheet tab bar ───────────────────────────────
     let mut footer_items = vec![
         ui_v2::button("‹", "ghost", "excel_sheet_prev")
             .prop("size", json!("compact"))
@@ -218,29 +282,20 @@ pub fn build_excel_surface(
 
     let footer = ui_v2::pane_footer(vec![ui_v2::flex_row(6.0, footer_items)]).padding("10,0");
 
-    let warning_banner = if !wb.warnings.is_empty() {
-        Some(ui_v2::banner("warning", "提示", &wb.warnings[0]).margin("10,4,10,0"))
-    } else {
-        None
-    };
+    let main_children = vec![
+        header.dock("top"),
+        info_bar.dock("top"),
+        ui_v2::divider(false).dock("top"),
+        footer.dock("bottom"),
+        ui_v2::divider(false).dock("bottom"),
+        excel_table,
+    ];
 
-    let mut main_children = vec![header.dock("top")];
-    if let Some(b) = warning_banner {
-        main_children.push(b.dock("top"));
-    }
-    main_children.push(info_bar.dock("top"));
-    main_children.push(ui_v2::divider(false).dock("top"));
-    main_children.push(footer.dock("bottom"));
-    main_children.push(ui_v2::divider(false).dock("bottom"));
-    main_children.push(grid_view);
-
-    let root = ui_v2::pane(vec![ui_v2::dock(main_children)]);
-    let summary = build_window_summary(wb, safe_idx, &window);
-
-    let mut schema = PluginSurfaceV2Schema::new("office-excel", &wb.title)
+    PluginSurfaceV2Schema::new("office-excel", &wb.title)
         .presentation("tab")
         .size(1160, 740)
         .send_data_keys(SEND_KEYS)
+        .data("surfaceMode", json!("full"))
         .data("activeSheet", json!(safe_idx))
         .data("activeSheetNum", json!(safe_idx + 1))
         .data("activeSheetStr", json!(safe_idx.to_string()))
@@ -254,25 +309,24 @@ pub fn build_excel_surface(
         .data("rowRangeLabel", json!(window.row_range_label))
         .data("windowSummary", json!(summary))
         .data("searchQuery", json!(search_query))
-        .data("gridTheme", json!("light"))
-        .data("gridImagePath", json!(grid_image_path))
-        .data("gridZoom", json!(1.0))
-        .data("gridResetSeq", json!(0))
-        .data("renderSeq", json!(0))
-        .root(root);
-
-    if wb.sheets.is_empty() {
-        schema = schema.data("sheetCount", json!(0));
-    }
-    schema
+        .data("tableColumns", Value::Array(window.columns))
+        .data("tableRows", Value::Array(window.rows))
+        .root(ui_v2::pane(vec![ui_v2::dock(main_children)]))
 }
 
 pub fn build_window_summary(
     wb: &ParsedWorkbook,
     sheet_idx: usize,
     window: &crate::excel_engine::SheetWindow,
+    compact: bool,
 ) -> String {
     let sheet = &wb.sheets[sheet_idx];
+    if compact {
+        return format!(
+            "{} · {}×{}",
+            sheet.meta.name, sheet.meta.total_rows, sheet.meta.total_cols
+        );
+    }
     let mut parts = vec![format!(
         "{} · {} 行 × {} 列",
         sheet.meta.name, sheet.meta.total_rows, sheet.meta.total_cols
@@ -298,25 +352,27 @@ pub fn build_excel_patch(
     row_page: usize,
     col_page: usize,
     search_query: &str,
-    grid_theme: &str,
-    grid_image_path: &str,
-    render_seq: i64,
-    reset_zoom: bool,
-    reset_seq: i64,
+    compact: bool,
 ) -> SurfaceV2Patch {
     let safe_idx = sheet_idx.min(wb.sheets.len().saturating_sub(1));
     let sheet = &wb.sheets[safe_idx];
-    let window = build_sheet_window(
+    let row_size = if compact {
+        EXCEL_COMPACT_ROWS_PER_PAGE
+    } else {
+        EXCEL_TABLE_ROWS_PER_PAGE
+    };
+    let window = build_sheet_window_with_mode(
         sheet,
         row_page,
-        EXCEL_GRID_ROWS_PER_PAGE,
+        row_size,
         col_page,
-        EXCEL_GRID_COLS_PER_PAGE,
+        EXCEL_TABLE_COLS_PER_PAGE,
         search_query,
+        compact,
     );
-    let summary = build_window_summary(wb, safe_idx, &window);
+    let summary = build_window_summary(wb, safe_idx, &window, compact);
 
-    let mut patch = SurfaceV2Patch::new()
+    SurfaceV2Patch::new()
         .set("activeSheet", json!(safe_idx))
         .set("activeSheetNum", json!(safe_idx + 1))
         .set("activeSheetStr", json!(safe_idx.to_string()))
@@ -327,17 +383,7 @@ pub fn build_excel_patch(
         .set("colRangeLabel", json!(window.col_range_label))
         .set("rowRangeLabel", json!(window.row_range_label))
         .set("windowSummary", json!(summary))
-        .set("gridTheme", json!(grid_theme))
-        .set("gridImagePath", json!(grid_image_path))
-        .set("renderSeq", json!(render_seq));
-
-    if reset_zoom {
-        patch = patch.set("gridResetSeq", json!(reset_seq));
-    }
-    patch
-}
-
-#[allow(dead_code)]
-fn _keep_meta_text_used() {
-    let _ = meta_text("");
+        .set("searchQuery", json!(search_query))
+        .set("tableColumns", Value::Array(window.columns))
+        .set("tableRows", Value::Array(window.rows))
 }

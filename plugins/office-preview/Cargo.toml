@@ -1,6 +1,6 @@
 [package]
 name = "office_preview"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 license = "MIT"
 description = "Cross-platform API v4 / A2UI v2 Wasm Office Preview plugin (undoc + calamine)"

@@ -121,6 +121,42 @@ pub fn ensure_parent_dir(path: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Writes bytes safely under WAMR 2.4.6 WASI on Windows, which can write the full buffer to NTFS
+/// while falsely returning `nwritten = 0` (triggering `failed to write whole buffer` in Rust `std`).
+pub fn write_bytes_chunked(path: &str, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    ensure_parent_dir(path)?;
+    let mut file = std::fs::File::create(path).map_err(|e| format!("创建缓存文件失败：{e}"))?;
+    let mut written_total = 0usize;
+    for chunk in bytes.chunks(64 * 1024) {
+        let mut offset = 0usize;
+        while offset < chunk.len() {
+            match file.write(&chunk[offset..]) {
+                Ok(0) => {
+                    // Work around WAMR 2.4.6 Windows `fd_write` returning `nwritten = 0` after a real write.
+                    let actual_len = std::fs::metadata(path).map(|m| m.len() as usize).unwrap_or(0);
+                    let current_pos = written_total + offset;
+                    if actual_len > current_pos {
+                        let advanced = (actual_len - current_pos).min(chunk.len() - offset);
+                        offset += advanced;
+                        continue;
+                    }
+                    return Err(format!(
+                        "写入缓存失败：磁盘写入返回 0 字节 (path={path}, total={}, chunk={}, offset={offset}, file_len={actual_len})",
+                        bytes.len(),
+                        chunk.len()
+                    ));
+                }
+                Ok(n) => offset += n,
+                Err(ref e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(format!("写入缓存失败：{e}")),
+            }
+        }
+        written_total += chunk.len();
+    }
+    file.flush().map_err(|e| format!("刷新缓存失败：{e}"))
+}
+
 pub fn format_bytes(bytes: u64) -> String {
     const KB: f64 = 1024.0;
     const MB: f64 = 1024.0 * 1024.0;

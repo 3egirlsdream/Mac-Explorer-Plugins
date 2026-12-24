@@ -11,23 +11,24 @@ mod tests;
 
 use macexplorer_plugin_sdk::*;
 use serde_json::{json, Value};
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 
-use crate::excel_engine::{
-    render_sheet_canvas, render_sheet_grid_only, ParsedWorkbook, EXCEL_GRID_COLS_PER_PAGE,
-    EXCEL_GRID_ROWS_PER_PAGE,
-};
+use crate::excel_engine::{render_sheet_canvas, ParsedWorkbook};
 use crate::ppt_engine::{parse_presentation, render_slide_image, ParsedPresentation};
 use crate::router::{
-    ensure_parent_dir, file_extension, file_name_of, join_virtual, read_file_bounded,
-    sanitize_session_token, DocumentKind,
+    file_extension, file_name_of, join_virtual, read_file_bounded, sanitize_session_token,
+    write_bytes_chunked, DocumentKind,
 };
 use crate::ui::common::error_surface;
-use crate::ui::excel_view::{build_excel_patch, build_excel_surface};
-use crate::ui::ppt_view::build_ppt_surface;
-use crate::ui::word_view::{build_page_chip_items, build_word_surface};
+use crate::ui::excel_view::{build_excel_patch, build_excel_surface_with_mode};
+use crate::ui::ppt_view::build_ppt_surface_with_mode;
+use crate::ui::word_view::{
+    build_page_chip_items, build_scroll_window_items, build_word_surface_with_images,
+};
 use crate::word_engine::{
-    parse_word_document, parse_word_document_with_workdir, render_word_page_canvas, PageDensity,
-    ParsedWordDocument,
+    materialize_page_markdown, paginate_cached, parse_word_document, parse_word_to_cached,
+    render_word_page_canvas, CachedWordDocument, PageDensity, SCROLL_WINDOW_PAGES,
 };
 
 const MAX_OFFICE_FILE_BYTES: u64 = 64 * 1024 * 1024;
@@ -35,13 +36,35 @@ const PREVIEW_STAGE_WIDTH: i32 = 1280;
 const PREVIEW_THUMB_WIDTH: i32 = 300;
 const WORD_IMAGE_WIDTH: i32 = 1120;
 const WORD_IMAGE_HEIGHT: i32 = 1584; // A4 ratio
-const EXCEL_GRID_WIDTH: i32 = 1480;
-const EXCEL_GRID_HEIGHT: i32 = 806; // 26px col header + 30 * 26px rows (matches desktop tab ratio cleanly)
+const EXCEL_PREVIEW_WIDTH: i32 = 1480;
+const EXCEL_PREVIEW_HEIGHT: i32 = 806;
+const MAX_MEM_CACHE_ENTRIES: usize = 4;
+
+#[derive(Default)]
+struct SessionMemoryCache {
+    words: BTreeMap<String, CachedWordDocument>,
+    workbooks: BTreeMap<String, ParsedWorkbook>,
+    presentations: BTreeMap<String, ParsedPresentation>,
+}
+
+thread_local! {
+    static MEM_CACHE: RefCell<SessionMemoryCache> = RefCell::new(SessionMemoryCache::default());
+}
+
+fn mem_insert<T>(map: &mut BTreeMap<String, T>, key: &str, value: T) {
+    if map.len() >= MAX_MEM_CACHE_ENTRIES && !map.contains_key(key) {
+        if let Some(first_key) = map.keys().next().cloned() {
+            map.remove(&first_key);
+        }
+    }
+    map.insert(key.to_string(), value);
+}
 
 export_plugin!(handle);
 
 pub fn handle(action: &str, req_bytes: &[u8]) -> Result<Vec<u8>, String> {
     match action {
+        "open_surface" => handle_open_surface(req_bytes),
         "prepare" => handle_prepare(req_bytes),
         "surface_event" => handle_surface_event(req_bytes),
         "execute" => serde_json::to_vec(&PluginResult::default()).map_err(|e| e.to_string()),
@@ -50,6 +73,36 @@ pub fn handle(action: &str, req_bytes: &[u8]) -> Result<Vec<u8>, String> {
         "preview_close" => handle_preview_close(req_bytes),
         _ => Err(format!("不支持的插件动作：{action}")),
     }
+}
+
+fn handle_open_surface(req_bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let req: PluginSurfaceV2EventRequest =
+        serde_json::from_slice(req_bytes).map_err(|e| e.to_string())?;
+    let inv = &req.invocation;
+    let Some(file) = inv.files.first() else {
+        let err = error_surface(
+            "未选择文件",
+            "请选择一个 Office 文档（Word / Excel / PPT）后重试。",
+            "支持 .docx、.doc、.xlsx、.xlsm、.xlsb、.xls、.ods、.pptx、.ppt。",
+        );
+        return serde_json::to_vec(&err).map_err(|e| e.to_string());
+    };
+
+    let compact = req.payload_str("mode").unwrap_or("full") == "compact";
+    let src_path = file.effective_path().to_string();
+    let file_name = file.display_name();
+    let kind = DocumentKind::from_path(&file_name);
+    let session_dir = session_work_dir(&inv.work_directory, &inv.invocation_id);
+
+    let schema = match build_surface_for_file(kind, &src_path, &file_name, &session_dir, compact) {
+        Ok(s) => s,
+        Err(err) => error_surface(
+            "无法预览此文档",
+            &err,
+            "请确认文件未损坏且未加密；如果是大型文件，请检查是否超过 64 MB 预览上限。",
+        ),
+    };
+    serde_json::to_vec(&schema).map_err(|e| e.to_string())
 }
 
 fn handle_prepare(req_bytes: &[u8]) -> Result<Vec<u8>, String> {
@@ -68,7 +121,7 @@ fn handle_prepare(req_bytes: &[u8]) -> Result<Vec<u8>, String> {
     let kind = DocumentKind::from_path(&file_name);
     let session_dir = session_work_dir(&inv.work_directory, &inv.invocation_id);
 
-    let schema = match build_surface_for_file(kind, &src_path, &file_name, &session_dir) {
+    let schema = match build_surface_for_file(kind, &src_path, &file_name, &session_dir, false) {
         Ok(s) => s,
         Err(err) => error_surface(
             "无法预览此文档",
@@ -86,42 +139,38 @@ fn build_surface_for_file(
     src_path: &str,
     file_name: &str,
     session_dir: &str,
+    compact: bool,
 ) -> Result<PluginSurfaceV2Schema, String> {
     let bytes = read_file_bounded(src_path, MAX_OFFICE_FILE_BYTES)?;
     match kind {
         DocumentKind::WordDocx | DocumentKind::WordDoc => {
-            let doc = parse_word_document_with_workdir(
-                &bytes,
-                file_name,
-                PageDensity::Standard,
-                Some(session_dir),
-            )?;
-            save_cache_json(session_dir, "word.json", &doc)?;
-            Ok(build_word_surface(&doc, 0, "paged", !doc.toc.is_empty(), ""))
+            let cached = parse_word_to_cached(&bytes, file_name, Some(session_dir))?;
+            let _ = save_cache_json(session_dir, "word_blocks.json", &cached);
+            let doc = paginate_cached(&cached, PageDensity::Standard);
+            MEM_CACHE.with(|c| mem_insert(&mut c.borrow_mut().words, session_dir, cached.clone()));
+            let default_mode = if compact { "paged" } else { "scroll" };
+            Ok(build_word_surface_with_images(
+                &doc,
+                &cached.images,
+                0,
+                default_mode,
+                !compact && !doc.toc.is_empty(),
+                "",
+                compact,
+            ))
         }
         DocumentKind::Excel => {
             let wb = excel_engine::parse_workbook(&bytes, file_name)?;
-            save_cache_json(session_dir, "excel.json", &wb)?;
-            let grid_path = join_virtual(session_dir, "sheet_0_0.png")?;
-            let _ = render_sheet_grid_only(
-                &wb,
-                0,
-                EXCEL_GRID_WIDTH,
-                EXCEL_GRID_HEIGHT,
-                &grid_path,
-                0,
-                0,
-                "",
-                false,
-            )?;
-            Ok(build_excel_surface(&wb, 0, 0, 0, "", &grid_path))
+            let _ = save_cache_json(session_dir, "excel.json", &wb);
+            MEM_CACHE.with(|c| mem_insert(&mut c.borrow_mut().workbooks, session_dir, wb.clone()));
+            Ok(build_excel_surface_with_mode(&wb, 0, 0, 0, "", compact))
         }
         DocumentKind::PowerPointPptx | DocumentKind::PowerPointPpt => {
             let pres = parse_presentation(&bytes, file_name, kind == DocumentKind::PowerPointPpt)?;
-            save_cache_json(session_dir, "ppt.json", &pres)?;
+            let _ = save_cache_json(session_dir, "ppt.json", &pres);
+            MEM_CACHE.with(|c| mem_insert(&mut c.borrow_mut().presentations, session_dir, pres.clone()));
             let media_dir = join_virtual(session_dir, "media")?;
 
-            // Pre-render stage slide 0 and compact thumbnails (bounded up to 30 upfront; remaining lazy on click).
             let stage_path = join_virtual(session_dir, "slide_0.png")?;
             let _ = render_slide_image(
                 &pres,
@@ -134,7 +183,7 @@ fn build_surface_for_file(
             )?;
 
             let mut thumb_paths = Vec::with_capacity(pres.slides.len());
-            let eager_thumbs = pres.slides.len().min(24);
+            let eager_thumbs = if compact { 0 } else { pres.slides.len().min(24) };
             for i in 0..pres.slides.len() {
                 if i < eager_thumbs {
                     let tp = join_virtual(session_dir, &format!("thumb_{i}.jpg"))?;
@@ -154,7 +203,7 @@ fn build_surface_for_file(
                 }
             }
 
-            Ok(build_ppt_surface(&pres, 0, &thumb_paths, &stage_path))
+            Ok(build_ppt_surface_with_mode(&pres, 0, &thumb_paths, &stage_path, compact))
         }
         DocumentKind::Unsupported => Err(format!("暂不支持的文件格式：{file_name}")),
     }
@@ -188,15 +237,28 @@ fn handle_word_event(
     src_path: &str,
     file_name: &str,
 ) -> Result<SurfaceV2Patch, String> {
-    let cur_density = PageDensity::from_str(req.data_str("density").unwrap_or("standard"));
-    let mut doc: ParsedWordDocument = load_cache_json(session_dir, "word.json")
-        .or_else(|_| {
+    let compact = req.data_str("surfaceMode") == Some("compact");
+    let cached: CachedWordDocument = MEM_CACHE
+        .with(|c| c.borrow().words.get(session_dir).cloned())
+        .or_else(|| load_cache_json(session_dir, "word_blocks.json").ok())
+        .map(Ok)
+        .unwrap_or_else(|| {
             let bytes = read_file_bounded(src_path, MAX_OFFICE_FILE_BYTES)?;
-            parse_word_document_with_workdir(&bytes, file_name, cur_density, Some(session_dir))
+            let c = parse_word_to_cached(&bytes, file_name, Some(session_dir))?;
+            let _ = save_cache_json(session_dir, "word_blocks.json", &c);
+            MEM_CACHE.with(|mc| mem_insert(&mut mc.borrow_mut().words, session_dir, c.clone()));
+            Ok::<_, String>(c)
         })?;
 
+    let mut density = PageDensity::from_str(req.data_str("density").unwrap_or("standard"));
     let mut active_page = req.data_i64("activePage").unwrap_or(0).max(0) as usize;
-    let mut view_mode = req.data_str("viewMode").unwrap_or("paged").to_string();
+    let mut view_mode = req
+        .data_str("viewMode")
+        .unwrap_or(if compact { "paged" } else { "scroll" })
+        .to_string();
+    let cur_scroll_start = req.data_i64("scrollWindowStart").unwrap_or(0).max(0) as usize;
+    let mut density_changed = false;
+    let mut force_scroll_refresh = false;
 
     if req.action_id == "word_density" {
         let next_density = PageDensity::from_str(
@@ -204,26 +266,35 @@ fn handle_word_event(
                 .or_else(|| req.data_str("density"))
                 .unwrap_or("standard"),
         );
-        if next_density.as_str() != doc.density {
-            let bytes = read_file_bounded(src_path, MAX_OFFICE_FILE_BYTES)?;
-            doc = parse_word_document_with_workdir(&bytes, file_name, next_density, Some(session_dir))?;
-            save_cache_json(session_dir, "word.json", &doc)?;
+        if next_density != density {
+            density = next_density;
             active_page = 0;
+            density_changed = true;
+            force_scroll_refresh = true;
         }
     }
 
+    // Pure in-memory re-pagination: zero DOCX re-parse and zero cache rewrite!
+    let doc = paginate_cached(&cached, density);
     let total = doc.pages.len().max(1);
+
     match req.action_id.as_str() {
         "word_prev" => active_page = active_page.saturating_sub(1),
         "word_next" => active_page = (active_page + 1).min(total - 1),
         "word_mode" => {
             if let Some(m) = req.payload_str("value").or_else(|| req.data_str("viewMode")) {
                 view_mode = m.to_string();
+                if view_mode == "scroll" {
+                    force_scroll_refresh = true;
+                }
             }
         }
         "word_toc_jump" | "word_page_jump_chip" => {
             if let Some(idx) = payload_usize(req, "pageIndex") {
                 active_page = idx.min(total - 1);
+                if view_mode == "scroll" {
+                    force_scroll_refresh = true;
+                }
             }
         }
         "word_jump_input" => {
@@ -234,26 +305,43 @@ fn handle_word_event(
             if let Ok(n) = raw.trim().parse::<usize>() {
                 if n >= 1 {
                     active_page = (n - 1).min(total - 1);
+                    if view_mode == "scroll" {
+                        force_scroll_refresh = true;
+                    }
                 }
             }
+        }
+        "word_scroll_prev_window" => {
+            active_page = cur_scroll_start.saturating_sub(SCROLL_WINDOW_PAGES);
+            force_scroll_refresh = true;
+        }
+        "word_scroll_next_window" => {
+            active_page = (cur_scroll_start + SCROLL_WINDOW_PAGES).min(total - 1);
+            force_scroll_refresh = true;
         }
         _ => {}
     }
 
-    let page = &doc.pages[active_page.min(total - 1)];
+    let safe_page = active_page.min(total - 1);
+    let page = &doc.pages[safe_page];
+    let page_md = materialize_page_markdown(&page.markdown, &cached.images, true);
+
     let mut patch = SurfaceV2Patch::new()
-        .set("activePage", json!(active_page))
-        .set("activePageNum", json!(active_page + 1))
+        .set("activePage", json!(safe_page))
+        .set("activePageNum", json!(safe_page + 1))
         .set("pageCount", json!(total))
         .set("pageWordCount", json!(page.word_count))
         .set("totalWords", json!(doc.total_words))
         .set("viewMode", json!(view_mode))
         .set("density", json!(doc.density))
-        .set("pageMarkdown", json!(page.markdown))
-        .set("pageChips", Value::Array(build_page_chip_items(active_page, total)))
-        .set("jumpPageText", json!((active_page + 1).to_string()));
+        .set("pageMarkdown", json!(page_md))
+        .set("jumpPageText", json!((safe_page + 1).to_string()));
 
-    if req.action_id == "word_density" {
+    if !compact {
+        patch = patch.set("pageChips", Value::Array(build_page_chip_items(safe_page, total)));
+    }
+
+    if density_changed && !compact {
         let toc_items: Vec<Value> = doc
             .toc
             .iter()
@@ -262,6 +350,7 @@ fn handle_word_event(
                     "id": t.id,
                     "level": t.level,
                     "title": t.title,
+                    "indent": match t.level { 1 => "0", 2 => "12", _ => "24" },
                     "pageIndex": t.page_index,
                     "pageNum": t.page_index + 1,
                 })
@@ -272,9 +361,31 @@ fn handle_word_event(
             .set("toc", Value::Array(toc_items));
     }
 
+    let outside_window =
+        safe_page < cur_scroll_start || safe_page >= cur_scroll_start + SCROLL_WINDOW_PAGES;
+    if !compact && (force_scroll_refresh || (view_mode == "scroll" && outside_window)) {
+        let (scroll_start, scroll_end, scroll_items) =
+            build_scroll_window_items(&doc, &cached.images, safe_page);
+        patch = patch
+            .set("scrollPages", Value::Array(scroll_items))
+            .set("scrollWindowStart", json!(scroll_start))
+            .set(
+                "scrollWindowLabel",
+                json!(format!(
+                    "当前显示第 {}–{} 页 / 共 {} 页",
+                    scroll_start + 1,
+                    scroll_end,
+                    total
+                )),
+            )
+            .set("hasPrevScrollWindow", json!(scroll_start > 0))
+            .set("hasNextScrollWindow", json!(scroll_end < total));
+    }
+
     if view_mode == "image" {
-        let img_path = join_virtual(session_dir, &format!("word_p{active_page}_{}.png", doc.density))?;
-        let _ = render_word_page_canvas(&doc, active_page, WORD_IMAGE_WIDTH, WORD_IMAGE_HEIGHT, &img_path)?;
+        let img_path =
+            join_virtual(session_dir, &format!("word_p{safe_page}_{}.png", doc.density))?;
+        let _ = render_word_page_canvas(&doc, safe_page, WORD_IMAGE_WIDTH, WORD_IMAGE_HEIGHT, &img_path)?;
         patch = patch.set("pageImagePath", json!(img_path));
     }
 
@@ -287,18 +398,23 @@ fn handle_excel_event(
     src_path: &str,
     file_name: &str,
 ) -> Result<SurfaceV2Patch, String> {
-    let wb: ParsedWorkbook = load_cache_json(session_dir, "excel.json").or_else(|_| {
-        let bytes = read_file_bounded(src_path, MAX_OFFICE_FILE_BYTES)?;
-        excel_engine::parse_workbook(&bytes, file_name)
-    })?;
+    let compact = req.data_str("surfaceMode") == Some("compact");
+    let wb: ParsedWorkbook = MEM_CACHE
+        .with(|c| c.borrow().workbooks.get(session_dir).cloned())
+        .or_else(|| load_cache_json(session_dir, "excel.json").ok())
+        .map(Ok)
+        .unwrap_or_else(|| {
+            let bytes = read_file_bounded(src_path, MAX_OFFICE_FILE_BYTES)?;
+            let w = excel_engine::parse_workbook(&bytes, file_name)?;
+            let _ = save_cache_json(session_dir, "excel.json", &w);
+            MEM_CACHE.with(|mc| mem_insert(&mut mc.borrow_mut().workbooks, session_dir, w.clone()));
+            Ok::<_, String>(w)
+        })?;
 
     let mut active_sheet = req.data_i64("activeSheet").unwrap_or(0).max(0) as usize;
     let mut row_page = req.data_i64("rowPage").unwrap_or(0).max(0) as usize;
     let mut col_page = req.data_i64("colPage").unwrap_or(0).max(0) as usize;
     let mut query = req.data_str("searchQuery").unwrap_or("").to_string();
-    let mut grid_theme = req.data_str("gridTheme").unwrap_or("light").to_string();
-    let render_seq = req.data_i64("renderSeq").unwrap_or(0) + 1;
-    let mut reset_zoom = false;
 
     match req.action_id.as_str() {
         "excel_sheet_select" => {
@@ -306,20 +422,17 @@ fn handle_excel_event(
                 active_sheet = idx.min(wb.sheets.len().saturating_sub(1));
                 row_page = 0;
                 col_page = 0;
-                reset_zoom = true;
             }
         }
         "excel_sheet_prev" => {
             active_sheet = active_sheet.saturating_sub(1);
             row_page = 0;
             col_page = 0;
-            reset_zoom = true;
         }
         "excel_sheet_next" => {
             active_sheet = (active_sheet + 1).min(wb.sheets.len().saturating_sub(1));
             row_page = 0;
             col_page = 0;
-            reset_zoom = true;
         }
         "excel_sheet_jump" => {
             if let Some(idx) = req
@@ -330,7 +443,6 @@ fn handle_excel_event(
                 active_sheet = idx.min(wb.sheets.len().saturating_sub(1));
                 row_page = 0;
                 col_page = 0;
-                reset_zoom = true;
             }
         }
         "excel_search" => {
@@ -338,11 +450,6 @@ fn handle_excel_event(
                 query = q.to_string();
             }
             row_page = 0;
-        }
-        "excel_theme" => {
-            if let Some(t) = req.payload_str("value").or_else(|| req.data_str("gridTheme")) {
-                grid_theme = if t == "dark" { "dark".to_string() } else { "light".to_string() };
-            }
         }
         "excel_row_prev" => row_page = row_page.saturating_sub(1),
         "excel_row_next" => row_page += 1,
@@ -352,41 +459,7 @@ fn handle_excel_event(
     }
 
     let safe_idx = active_sheet.min(wb.sheets.len().saturating_sub(1));
-    let sheet = &wb.sheets[safe_idx];
-    let window = excel_engine::build_sheet_window(
-        sheet,
-        row_page,
-        EXCEL_GRID_ROWS_PER_PAGE,
-        col_page,
-        EXCEL_GRID_COLS_PER_PAGE,
-        &query,
-    );
-
-    let grid_path = join_virtual(session_dir, &format!("sheet_{safe_idx}_{render_seq}.png"))?;
-    let _ = render_sheet_grid_only(
-        &wb,
-        safe_idx,
-        EXCEL_GRID_WIDTH,
-        EXCEL_GRID_HEIGHT,
-        &grid_path,
-        window.row_start,
-        window.col_start,
-        &query,
-        grid_theme == "dark",
-    )?;
-
-    Ok(build_excel_patch(
-        &wb,
-        safe_idx,
-        window.row_page,
-        window.col_page,
-        &query,
-        &grid_theme,
-        &grid_path,
-        render_seq,
-        reset_zoom,
-        req.data_i64("gridResetSeq").unwrap_or(0) + 1,
-    ))
+    Ok(build_excel_patch(&wb, safe_idx, row_page, col_page, &query, compact))
 }
 
 fn handle_ppt_event(
@@ -395,10 +468,21 @@ fn handle_ppt_event(
     src_path: &str,
     file_name: &str,
 ) -> Result<SurfaceV2Patch, String> {
-    let pres: ParsedPresentation = load_cache_json(session_dir, "ppt.json").or_else(|_| {
-        let bytes = read_file_bounded(src_path, MAX_OFFICE_FILE_BYTES)?;
-        parse_presentation(&bytes, file_name, DocumentKind::from_path(file_name) == DocumentKind::PowerPointPpt)
-    })?;
+    let pres: ParsedPresentation = MEM_CACHE
+        .with(|c| c.borrow().presentations.get(session_dir).cloned())
+        .or_else(|| load_cache_json(session_dir, "ppt.json").ok())
+        .map(Ok)
+        .unwrap_or_else(|| {
+            let bytes = read_file_bounded(src_path, MAX_OFFICE_FILE_BYTES)?;
+            let p = parse_presentation(
+                &bytes,
+                file_name,
+                DocumentKind::from_path(file_name) == DocumentKind::PowerPointPpt,
+            )?;
+            let _ = save_cache_json(session_dir, "ppt.json", &p);
+            MEM_CACHE.with(|mc| mem_insert(&mut mc.borrow_mut().presentations, session_dir, p.clone()));
+            Ok::<_, String>(p)
+        })?;
     let total = pres.slides.len().max(1);
     let mut active = req.data_i64("activeSlide").unwrap_or(0).max(0) as usize;
     let mut zoom = req.data_f64("slideZoom").unwrap_or(1.0);
@@ -455,7 +539,7 @@ fn handle_ppt_event(
         .set("slideResetSeq", json!(req.data_i64("slideResetSeq").unwrap_or(0) + 1)))
 }
 
-// ── Stateless `preview-v1` Protocol (Spacebar Quick Look / Info Panel) ───────
+// ── Stateless `preview-v1` Protocol (HiDPI fallback) ─────────────────────────
 
 fn handle_preview_open(req_bytes: &[u8]) -> Result<Vec<u8>, String> {
     let req: PluginPreviewOpenRequest =
@@ -482,7 +566,7 @@ fn handle_preview_open(req_bytes: &[u8]) -> Result<Vec<u8>, String> {
                 pages: Some(pages),
                 title: Some(doc.title),
                 supports_zoom: true,
-                warnings: if doc.warnings.is_empty() { None } else { Some(doc.warnings) },
+                warnings: None,
             }
         }
         DocumentKind::Excel => {
@@ -492,18 +576,18 @@ fn handle_preview_open(req_bytes: &[u8]) -> Result<Vec<u8>, String> {
                 .iter()
                 .map(|s| PluginPreviewPageInfo {
                     index: s.meta.index as i32,
-                    width_px: Some(EXCEL_GRID_WIDTH),
-                    height_px: Some(EXCEL_GRID_HEIGHT),
+                    width_px: Some(EXCEL_PREVIEW_WIDTH),
+                    height_px: Some(EXCEL_PREVIEW_HEIGHT),
                     label: Some(s.meta.name.clone()),
                 })
                 .collect();
             PluginPreviewOpenResult {
                 page_count: pages.len() as i32,
-                default_aspect_ratio: Some(EXCEL_GRID_WIDTH as f64 / EXCEL_GRID_HEIGHT as f64),
+                default_aspect_ratio: Some(EXCEL_PREVIEW_WIDTH as f64 / EXCEL_PREVIEW_HEIGHT as f64),
                 pages: Some(pages),
                 title: Some(wb.title),
                 supports_zoom: true,
-                warnings: if wb.warnings.is_empty() { None } else { Some(wb.warnings) },
+                warnings: None,
             }
         }
         DocumentKind::PowerPointPptx | DocumentKind::PowerPointPpt => {
@@ -525,7 +609,7 @@ fn handle_preview_open(req_bytes: &[u8]) -> Result<Vec<u8>, String> {
                 pages: Some(pages),
                 title: Some(pres.title),
                 supports_zoom: true,
-                warnings: if pres.warnings.is_empty() { None } else { Some(pres.warnings) },
+                warnings: None,
             }
         }
         DocumentKind::Unsupported => {
@@ -550,21 +634,21 @@ fn handle_preview_render(req_bytes: &[u8]) -> Result<Vec<u8>, String> {
     let (w, h, ratio) = match kind {
         DocumentKind::WordDocx | DocumentKind::WordDoc => {
             let doc = parse_word_document(&bytes, &name, PageDensity::Standard)?;
-            let tw = req.target_width_px.clamp(420, 1600);
+            let tw = req.target_width_px.clamp(420, 3200);
             let th = ((tw as f64) * (WORD_IMAGE_HEIGHT as f64 / WORD_IMAGE_WIDTH as f64)).round() as i32;
             let (ow, oh) = render_word_page_canvas(&doc, page_idx, tw, th, &out_path)?;
             (ow, oh, ow as f64 / oh.max(1) as f64)
         }
         DocumentKind::Excel => {
             let wb = excel_engine::parse_workbook(&bytes, &name)?;
-            let tw = req.target_width_px.clamp(480, 2000);
-            let th = req.target_height_px.clamp(360, 1400);
-            let (ow, oh) = render_sheet_canvas(&wb, page_idx, tw, th, &out_path, 0)?;
+            let tw = req.target_width_px.clamp(480, 4096);
+            let th = req.target_height_px.clamp(360, 4096);
+            let (ow, oh) = render_sheet_canvas(&wb, page_idx, tw, th, &out_path, 0, req.scale_factor)?;
             (ow, oh, ow as f64 / oh.max(1) as f64)
         }
         DocumentKind::PowerPointPptx | DocumentKind::PowerPointPpt => {
             let pres = parse_presentation(&bytes, &name, kind == DocumentKind::PowerPointPpt)?;
-            let tw = req.target_width_px.clamp(320, 1920);
+            let tw = req.target_width_px.clamp(320, 3840);
             let media_dir = join_virtual(&req.output_dir, "media")?;
             let (ow, oh) = render_slide_image(
                 &pres,
@@ -591,7 +675,6 @@ fn handle_preview_render(req_bytes: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 fn handle_preview_close(_req_bytes: &[u8]) -> Result<Vec<u8>, String> {
-    // Stateless provider: host removes `/work/preview/<sessionId>/` automatically.
     Ok(b"{}".to_vec())
 }
 
@@ -605,9 +688,8 @@ fn session_work_dir(work_dir: &str, invocation_id: &str) -> String {
 
 fn save_cache_json<T: serde::Serialize>(session_dir: &str, name: &str, val: &T) -> Result<(), String> {
     let path = join_virtual(session_dir, name)?;
-    ensure_parent_dir(&path)?;
     let bytes = serde_json::to_vec(val).map_err(|e| e.to_string())?;
-    std::fs::write(&path, bytes).map_err(|e| format!("写入缓存失败：{e}"))
+    write_bytes_chunked(&path, &bytes)
 }
 
 fn load_cache_json<T: for<'de> serde::Deserialize<'de>>(session_dir: &str, name: &str) -> Result<T, String> {

@@ -13,6 +13,9 @@ use crate::router::{file_extension, file_name_of};
 
 pub const DEFAULT_ROW_PAGE_SIZE: usize = 100;
 pub const DEFAULT_COL_WINDOW_SIZE: usize = 8;
+pub const EXCEL_TABLE_ROWS_PER_PAGE: usize = 100;
+pub const EXCEL_TABLE_COLS_PER_PAGE: usize = 26;
+pub const EXCEL_COMPACT_ROWS_PER_PAGE: usize = 30;
 pub const MAX_PARSED_ROWS_PER_SHEET: usize = 5000;
 pub const MAX_PARSED_COLS_PER_SHEET: usize = 128;
 
@@ -447,8 +450,30 @@ pub fn build_sheet_window(
     col_window_size: usize,
     query: &str,
 ) -> SheetWindow {
+    build_sheet_window_with_mode(
+        sheet,
+        row_page,
+        row_page_size,
+        col_page,
+        col_window_size,
+        query,
+        false,
+    )
+}
+
+/// Builds a windowed native Excel `table` payload with clean `A/B/C` column letters and
+/// overflow-aware column widths (`"*"` when columns fit comfortably, fixed px when wide).
+pub fn build_sheet_window_with_mode(
+    sheet: &ParsedSheet,
+    row_page: usize,
+    row_page_size: usize,
+    col_page: usize,
+    col_window_size: usize,
+    query: &str,
+    compact: bool,
+) -> SheetWindow {
     let q = query.trim().to_lowercase();
-    let total_cols = sheet.rows.first().map(|r| r.len()).unwrap_or(0);
+    let total_cols = sheet.rows.iter().map(|r| r.len()).max().unwrap_or(0);
     let total_rows = sheet.rows.len();
 
     let matching_indices: Vec<usize> = if q.is_empty() {
@@ -458,7 +483,7 @@ pub fn build_sheet_window(
             .rows
             .iter()
             .enumerate()
-            .filter(|(_, row)| row.iter().any(|cell| cell.to_lowercase().contains(&q)))
+            .filter(|(i, row)| *i == 0 || row.iter().any(|cell| cell.to_lowercase().contains(&q)))
             .map(|(i, _)| i)
             .collect()
     };
@@ -478,41 +503,29 @@ pub fn build_sheet_window(
 
     let col_start = cp * c_size;
     let col_end = (col_start + c_size).min(total_cols);
+    let visible_cols = col_end.saturating_sub(col_start);
     let row_start = rp * r_size;
     let row_end = (row_start + r_size).min(filtered_rows);
 
-    let mut columns = Vec::with_capacity((col_end - col_start) + 1);
+    let fit_width = if compact { visible_cols <= 4 } else { visible_cols <= 12 };
+    let data_col_width = if fit_width {
+        "*"
+    } else if compact {
+        "96"
+    } else {
+        "116"
+    };
+
+    let mut columns = Vec::with_capacity(visible_cols + 1);
     columns.push(json!({
         "key": "_row",
-        "title": "#",
-        "width": "48",
+        "title": "",
+        "width": if compact { "36" } else { "44" },
         "sortable": false,
-        "align": "center",
-        "template": {
-            "type": "text",
-            "bindings": { "text": { "path": "$item._row" } },
-            "style": {
-                "fontSize": 11.5,
-                "color": "TextMutedBrush",
-                "horizontalAlignment": "center",
-                "verticalAlignment": "center",
-                "margin": "4,0,8,0"
-            }
-        }
+        "align": "center"
     }));
     for c in col_start..col_end {
         let letter = column_letter(c);
-        let hint = sheet
-            .rows
-            .first()
-            .and_then(|r| r.get(c))
-            .map(|s| s.trim())
-            .filter(|s| !s.is_empty() && total_rows > 1)
-            .map(|s| truncate_to_width(s, 12.0));
-        let title = match hint {
-            Some(h) => format!("{letter} · {h}"),
-            None => letter.clone(),
-        };
         let is_num_col = sheet
             .cell_kinds
             .iter()
@@ -520,26 +533,26 @@ pub fn build_sheet_window(
             .take(12)
             .filter_map(|rk| rk.get(c))
             .any(|k| *k == 'n');
-        let align = if is_num_col { "right" } else { "left" };
-        let key = format!("c{c}");
+        let is_bool_or_err = sheet
+            .cell_kinds
+            .iter()
+            .skip(1)
+            .take(12)
+            .filter_map(|rk| rk.get(c))
+            .any(|k| *k == 'b' || *k == 'e');
+        let align = if is_num_col {
+            "right"
+        } else if is_bool_or_err {
+            "center"
+        } else {
+            "left"
+        };
         columns.push(json!({
-            "key": key,
-            "title": title,
-            "width": "*",
+            "key": format!("c{c}"),
+            "title": letter,
+            "width": data_col_width,
             "sortable": true,
-            "align": align,
-            "template": {
-                "type": "text",
-                "props": { "maxLines": 1 },
-                "bindings": { "text": { "path": format!("$item.c{c}") } },
-                "style": {
-                    "fontSize": 12.0,
-                    "color": "TextPrimaryBrush",
-                    "horizontalAlignment": align,
-                    "verticalAlignment": "center",
-                    "margin": "8,0,10,0"
-                }
-            }
+            "align": align
         }));
     }
 
@@ -624,11 +637,12 @@ pub fn render_sheet_grid_only(
         search_query,
         false,
         dark_mode,
+        1.0,
     )
 }
 
 /// Renders an authentic standalone Excel-styled grid PNG (with title strip, formula bar,
-/// and bottom sheet tab strip) for stateless `preview-v1` Quick Look.
+/// and bottom sheet tab strip) for stateless HiDPI `preview-v1` Quick Look.
 pub fn render_sheet_canvas(
     wb: &ParsedWorkbook,
     sheet_index: usize,
@@ -636,6 +650,7 @@ pub fn render_sheet_canvas(
     height: i32,
     output_path: &str,
     row_offset: usize,
+    scale_factor: f64,
 ) -> Result<(i32, i32), String> {
     render_sheet_canvas_impl(
         wb,
@@ -648,6 +663,7 @@ pub fn render_sheet_canvas(
         "",
         true,
         false,
+        scale_factor,
     )
 }
 
@@ -729,14 +745,16 @@ fn render_sheet_canvas_impl(
     search_query: &str,
     include_chrome: bool,
     dark_mode: bool,
+    scale_factor: f64,
 ) -> Result<(i32, i32), String> {
     let pal = if dark_mode {
         ExcelCanvasPalette::dark()
     } else {
         ExcelCanvasPalette::light()
     };
-    let w = width.clamp(480, 2200) as f64;
-    let h = height.clamp(360, 1600) as f64;
+    let w = width.clamp(480, 4096) as f64;
+    let h = height.clamp(360, 4096) as f64;
+    let sf = scale_factor.clamp(1.0, 3.0).max((w / 1600.0).clamp(1.0, 2.5));
     let sheet = wb
         .sheets
         .get(sheet_index)
@@ -745,7 +763,7 @@ fn render_sheet_canvas_impl(
 
     let mut layers: Vec<Value> = Vec::new();
     let (header_h, formula_h, footer_h) = if include_chrome {
-        (34.0, 28.0, 36.0)
+        (34.0 * sf, 28.0 * sf, 36.0 * sf)
     } else {
         (0.0, 0.0, 0.0)
     };
@@ -755,19 +773,19 @@ fn render_sheet_canvas_impl(
         layers.push(rect_layer(0.0, 0.0, w, header_h, Some(EXCEL_GREEN), None, 0.0, 0.0));
         layers.push(text_layer(
             &format!("{}  —  {}", truncate_to_width(&wb.title, 44.0), sheet.meta.name),
-            14.0,
-            9.0,
-            13.5,
+            14.0 * sf,
+            9.0 * sf,
+            13.5 * sf,
             "semibold",
             "#FFFFFF",
             "left",
-            Some(w - 160.0),
+            Some(w - 160.0 * sf),
         ));
         layers.push(text_layer(
             &format!("{} 行 × {} 列", sheet.meta.total_rows, sheet.meta.total_cols),
-            w - 14.0,
-            10.0,
-            11.5,
+            w - 14.0 * sf,
+            10.0 * sf,
+            11.5 * sf,
             "regular",
             "#DCFCE7",
             "right",
@@ -776,9 +794,9 @@ fn render_sheet_canvas_impl(
 
         // Formula bar
         layers.push(rect_layer(0.0, header_h, w, formula_h, Some(CANVAS_HEADER_BG), None, 0.0, 0.0));
-        layers.push(line_layer(0.0, header_h + formula_h, w, header_h + formula_h, 1.0, CANVAS_DIVIDER));
-        layers.push(text_layer("fx", 18.0, header_h + 7.0, 12.0, "bold", EXCEL_GREEN, "left", None));
-        layers.push(line_layer(44.0, header_h + 5.0, 44.0, header_h + formula_h - 5.0, 1.0, CANVAS_DIVIDER));
+        layers.push(line_layer(0.0, header_h + formula_h, w, header_h + formula_h, 1.0 * sf, CANVAS_DIVIDER));
+        layers.push(text_layer("fx", 18.0 * sf, header_h + 7.0 * sf, 12.0 * sf, "bold", EXCEL_GREEN, "left", None));
+        layers.push(line_layer(44.0 * sf, header_h + 5.0 * sf, 44.0 * sf, header_h + formula_h - 5.0 * sf, 1.0 * sf, CANVAS_DIVIDER));
         let fx_summary = if let Some((k, v)) = sheet.formulas.iter().next() {
             let label = k
                 .split_once(',')
@@ -797,24 +815,24 @@ fn render_sheet_canvas_impl(
             )
         };
         layers.push(text_layer(
-            &truncate_to_width(&fx_summary, (w / 7.5).max(30.0)),
-            54.0,
-            header_h + 7.5,
-            11.5,
+            &truncate_to_width(&fx_summary, (w / (7.5 * sf)).max(30.0)),
+            54.0 * sf,
+            header_h + 7.5 * sf,
+            11.5 * sf,
             "regular",
             pal.muted,
             "left",
-            Some(w - 70.0),
+            Some(w - 70.0 * sf),
         ));
     }
 
     // Grid region
     let grid_top = header_h + formula_h;
     let grid_bottom = h - footer_h;
-    let grid_h = (grid_bottom - grid_top).max(120.0);
-    let row_hdr_w = 50.0;
-    let col_hdr_h = 26.0;
-    let row_h = 26.0;
+    let grid_h = (grid_bottom - grid_top).max(120.0 * sf);
+    let row_hdr_w = 50.0 * sf;
+    let col_hdr_h = 26.0 * sf;
+    let row_h = 26.0 * sf;
 
     let q = search_query.trim().to_ascii_lowercase();
     let is_filtered = !q.is_empty();
@@ -838,15 +856,15 @@ fn render_sheet_canvas_impl(
     let total_cols = sheet.rows.iter().map(|r| r.len()).max().unwrap_or(sheet.meta.total_cols).max(1);
     let col_start = col_offset.min(total_cols.saturating_sub(1));
     let visible_cols = (total_cols - col_start).clamp(1, EXCEL_GRID_COLS_PER_PAGE);
-    let col_w = ((w - row_hdr_w) / visible_cols as f64).clamp(78.0, 220.0);
-    let max_vis_rows = (((grid_h - col_hdr_h) / row_h).floor() as usize).clamp(1, EXCEL_GRID_ROWS_PER_PAGE + 18);
+    let col_w = ((w - row_hdr_w) / visible_cols as f64).clamp(78.0 * sf, 260.0 * sf);
+    let max_vis_rows = (((grid_h - col_hdr_h) / row_h).floor() as usize).clamp(1, EXCEL_GRID_ROWS_PER_PAGE + 24);
 
     // Traditional Excel header row & row-number gutter
     layers.push(rect_layer(0.0, grid_top, w, col_hdr_h, Some(pal.header_bg), None, 0.0, 0.0));
     layers.push(rect_layer(0.0, grid_top + col_hdr_h, row_hdr_w, grid_h - col_hdr_h, Some(pal.header_bg), None, 0.0, 0.0));
     // Subtle corner triangle in top-left select-all box
-    layers.push(line_layer(row_hdr_w - 10.0, grid_top + col_hdr_h - 4.0, row_hdr_w - 4.0, grid_top + col_hdr_h - 4.0, 1.5, pal.corner_mark));
-    layers.push(line_layer(row_hdr_w - 4.0, grid_top + col_hdr_h - 10.0, row_hdr_w - 4.0, grid_top + col_hdr_h - 4.0, 1.5, pal.corner_mark));
+    layers.push(line_layer(row_hdr_w - 10.0 * sf, grid_top + col_hdr_h - 4.0 * sf, row_hdr_w - 4.0 * sf, grid_top + col_hdr_h - 4.0 * sf, 1.5 * sf, pal.corner_mark));
+    layers.push(line_layer(row_hdr_w - 4.0 * sf, grid_top + col_hdr_h - 10.0 * sf, row_hdr_w - 4.0 * sf, grid_top + col_hdr_h - 4.0 * sf, 1.5 * sf, pal.corner_mark));
 
     for vc in 0..visible_cols {
         let c = col_start + vc;
@@ -854,12 +872,12 @@ fn render_sheet_canvas_impl(
         if cx >= w {
             break;
         }
-        layers.push(line_layer(cx, grid_top, cx, grid_bottom, 0.9, pal.grid_line));
+        layers.push(line_layer(cx, grid_top, cx, grid_bottom, 0.9 * sf, pal.grid_line));
         layers.push(text_layer(
             &column_letter(c),
             cx + col_w * 0.5,
-            grid_top + 6.5,
-            11.0,
+            grid_top + 6.5 * sf,
+            11.0 * sf,
             "semibold",
             pal.header_text,
             "center",
@@ -867,9 +885,9 @@ fn render_sheet_canvas_impl(
         ));
     }
     let last_grid_x = (row_hdr_w + visible_cols as f64 * col_w).min(w);
-    layers.push(line_layer(last_grid_x, grid_top, last_grid_x, grid_bottom, 0.9, pal.grid_line));
-    layers.push(line_layer(0.0, grid_top + col_hdr_h, w, grid_top + col_hdr_h, 1.0, pal.header_border));
-    layers.push(line_layer(row_hdr_w, grid_top, row_hdr_w, grid_bottom, 1.0, pal.header_border));
+    layers.push(line_layer(last_grid_x, grid_top, last_grid_x, grid_bottom, 0.9 * sf, pal.grid_line));
+    layers.push(line_layer(0.0, grid_top + col_hdr_h, w, grid_top + col_hdr_h, 1.0 * sf, pal.header_border));
+    layers.push(line_layer(row_hdr_w, grid_top, row_hdr_w, grid_bottom, 1.0 * sf, pal.header_border));
 
     // Draw full horizontal gridlines across the entire viewport so empty Excel space still looks like a sheet
     for vis_r in 0..max_vis_rows {
@@ -877,7 +895,7 @@ fn render_sheet_canvas_impl(
         if ry + row_h > grid_bottom + 1.0 {
             break;
         }
-        layers.push(line_layer(0.0, ry + row_h, w, ry + row_h, 0.8, pal.grid_line));
+        layers.push(line_layer(0.0, ry + row_h, w, ry + row_h, 0.8 * sf, pal.grid_line));
         let display_num = matching_indices
             .get(row_offset + vis_r)
             .map(|r| r + 1)
@@ -885,8 +903,8 @@ fn render_sheet_canvas_impl(
         layers.push(text_layer(
             &display_num.to_string(),
             row_hdr_w * 0.5,
-            ry + 6.5,
-            10.5,
+            ry + 6.5 * sf,
+            10.5 * sf,
             "regular",
             pal.row_num_text,
             "center",
@@ -930,8 +948,8 @@ fn render_sheet_canvas_impl(
                 "此工作表为空"
             },
             row_hdr_w + (w - row_hdr_w) * 0.5,
-            grid_top + grid_h * 0.5 - 8.0,
-            15.0,
+            grid_top + grid_h * 0.5 - 8.0 * sf,
+            15.0 * sf,
             "medium",
             pal.subtle,
             "center",
@@ -949,9 +967,9 @@ fn render_sheet_canvas_impl(
             }
             let is_header_row = src_r == 0;
             if is_header_row {
-                layers.push(rect_layer(row_hdr_w + 0.5, ry + 0.5, last_grid_x - row_hdr_w - 1.0, row_h - 1.0, Some(pal.first_row_bg), None, 0.0, 0.0));
+                layers.push(rect_layer(row_hdr_w + 0.5 * sf, ry + 0.5 * sf, last_grid_x - row_hdr_w - 1.0 * sf, row_h - 1.0 * sf, Some(pal.first_row_bg), None, 0.0, 0.0));
             } else if vis_r % 2 == 1 {
-                layers.push(rect_layer(row_hdr_w + 0.5, ry + 0.5, last_grid_x - row_hdr_w - 1.0, row_h - 1.0, Some(pal.zebra_bg), None, 0.0, 0.0));
+                layers.push(rect_layer(row_hdr_w + 0.5 * sf, ry + 0.5 * sf, last_grid_x - row_hdr_w - 1.0 * sf, row_h - 1.0 * sf, Some(pal.zebra_bg), None, 0.0, 0.0));
             }
 
             let row_vals = &sheet.rows[src_r];
@@ -971,7 +989,7 @@ fn render_sheet_canvas_impl(
                     let sw = cols_span * col_w;
                     let sh = rows_span * row_h;
                     let m_bg = if is_header_row { pal.first_row_bg } else { pal.merge_bg };
-                    layers.push(rect_layer(cx + 0.5, ry + 0.5, sw - 1.0, sh - 1.0, Some(m_bg), Some(pal.merge_border), 0.8, 0.0));
+                    layers.push(rect_layer(cx + 0.5 * sf, ry + 0.5 * sf, sw - 1.0 * sf, sh - 1.0 * sf, Some(m_bg), Some(pal.merge_border), 0.8 * sf, 0.0));
                     (sw, sh)
                 } else {
                     (col_w, row_h)
@@ -987,50 +1005,50 @@ fn render_sheet_canvas_impl(
                 }
                 let kind = row_kinds.get(c).copied().unwrap_or('s');
                 let (tx, align, color, weight) = if is_header_row {
-                    (cx + 8.0, "left", pal.ink, "semibold")
+                    (cx + 8.0 * sf, "left", pal.ink, "semibold")
                 } else {
                     match kind {
-                        'n' => (cx + span_w - 8.0, "right", pal.ink, "regular"),
+                        'n' => (cx + span_w - 8.0 * sf, "right", pal.ink, "regular"),
                         'b' => (cx + span_w * 0.5, "center", pal.accent, "semibold"),
                         'e' => (cx + span_w * 0.5, "center", pal.error_text, "semibold"),
-                        _ => (cx + 8.0, "left", pal.ink, "regular"),
+                        _ => (cx + 8.0 * sf, "left", pal.ink, "regular"),
                     }
                 };
-                let max_chars = ((span_w - 14.0) / 6.8).max(4.0);
+                let max_chars = ((span_w - 14.0 * sf) / (6.8 * sf)).max(4.0);
                 layers.push(text_layer(
                     &truncate_to_width(val, max_chars),
                     tx,
-                    ry + (span_h - 13.0) * 0.5,
-                    11.5,
+                    ry + (span_h - 13.0 * sf) * 0.5,
+                    11.5 * sf,
                     weight,
                     color,
                     align,
-                    Some(span_w - 12.0),
+                    Some(span_w - 12.0 * sf),
                 ));
             }
         }
 
         // Authentic Excel active-cell green selection box on first visible formula cell (or A1)
         let (ax, ay, aw, ah) = active_cell_rect.unwrap_or((row_hdr_w, grid_top + col_hdr_h, col_w, row_h));
-        layers.push(rect_layer(ax + 0.5, ay + 0.5, aw - 1.0, ah - 1.0, None, Some(pal.accent), 2.0, 0.0));
+        layers.push(rect_layer(ax + 0.5 * sf, ay + 0.5 * sf, aw - 1.0 * sf, ah - 1.0 * sf, None, Some(pal.accent), 2.0 * sf, 0.0));
         // Tiny Excel fill handle square in bottom-right corner
-        layers.push(rect_layer(ax + aw - 4.0, ay + ah - 4.0, 5.0, 5.0, Some(pal.accent), Some(pal.selection_handle_border), 0.8, 0.0));
+        layers.push(rect_layer(ax + aw - 4.0 * sf, ay + ah - 4.0 * sf, 5.0 * sf, 5.0 * sf, Some(pal.accent), Some(pal.selection_handle_border), 0.8 * sf, 0.0));
     }
 
     if include_chrome {
         // Authentic Excel bottom sheet tab bar for standalone `preview-v1` output
         layers.push(rect_layer(0.0, grid_bottom, w, footer_h, Some("#F1F5F9"), None, 0.0, 0.0));
-        layers.push(line_layer(0.0, grid_bottom, w, grid_bottom, 1.0, "#CBD5E1"));
-        let mut tab_x = 12.0;
+        layers.push(line_layer(0.0, grid_bottom, w, grid_bottom, 1.0 * sf, "#CBD5E1"));
+        let mut tab_x = 12.0 * sf;
         for (idx, sm) in wb.sheets.iter().enumerate() {
             let label = truncate_to_width(&sm.meta.name, 16.0);
-            let tw = (canvas_theme::visual_width(&label) * 6.8 + 26.0).clamp(58.0, 150.0);
-            if tab_x + tw > w - 12.0 {
+            let tw = (canvas_theme::visual_width(&label) * 6.8 * sf + 26.0 * sf).clamp(58.0 * sf, 160.0 * sf);
+            if tab_x + tw > w - 12.0 * sf {
                 layers.push(text_layer(
                     &format!("+{} 个工作表", wb.sheets.len() - idx),
-                    tab_x + 4.0,
-                    grid_bottom + 11.0,
-                    11.0,
+                    tab_x + 4.0 * sf,
+                    grid_bottom + 11.0 * sf,
+                    11.0 * sf,
                     "medium",
                     CANVAS_MUTED,
                     "left",
@@ -1040,20 +1058,20 @@ fn render_sheet_canvas_impl(
             }
             let active = idx == sheet_index;
             if active {
-                layers.push(rect_layer(tab_x, grid_bottom + 1.0, tw, footer_h - 6.0, Some(PAPER_BG), Some("#CBD5E1"), 0.8, 0.0));
-                layers.push(rect_layer(tab_x, grid_bottom + footer_h - 6.0, tw, 3.0, Some(EXCEL_GREEN), None, 0.0, 0.0));
+                layers.push(rect_layer(tab_x, grid_bottom + 1.0 * sf, tw, footer_h - 6.0 * sf, Some(PAPER_BG), Some("#CBD5E1"), 0.8 * sf, 0.0));
+                layers.push(rect_layer(tab_x, grid_bottom + footer_h - 6.0 * sf, tw, 3.0 * sf, Some(EXCEL_GREEN), None, 0.0, 0.0));
             }
             layers.push(text_layer(
                 &label,
                 tab_x + tw * 0.5,
-                grid_bottom + 10.0,
-                11.5,
+                grid_bottom + 10.0 * sf,
+                11.5 * sf,
                 if active { "semibold" } else { "regular" },
                 if active { EXCEL_GREEN } else { CANVAS_MUTED },
                 "center",
-                Some(tw - 10.0),
+                Some(tw - 10.0 * sf),
             ));
-            tab_x += tw + 2.0;
+            tab_x += tw + 2.0 * sf;
         }
     }
 

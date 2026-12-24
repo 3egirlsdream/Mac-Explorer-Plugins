@@ -1,7 +1,7 @@
 {
   "id": "com.macexplorer.office-preview",
   "name": "office预览拓展",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "apiVersion": 4,
   "runtime": "wasm-wasip1",
   "entry": "office_preview.wasm",
@@ -9,12 +9,12 @@
   "icon": "document",
   "iconFile": "icon.png",
   "category": "document",
-  "summary": "基于 undoc + calamine 的跨平台 Office 预览拓展：Word 分页 Markdown（大图自动压缩）、传统 Excel 多 Sheet 网格（浅/深色）与 PPT 幻灯片工作台。",
+  "summary": "超级预览与信息面板专用 Office 预览拓展：Word 分页滚动（大图自动压缩）、传统 Excel 可选文字网格、PPT 工作台，支持完整版与简版且不占右键菜单。",
   "tags": ["Office", "Word", "Excel", "PPT", "预览"],
-  "description": "使用纯 Rust WebAssembly 沙盒驱动的跨平台 Office 预览拓展（安装包约 0.76 MB，零内置字体）：\n- Word（.docx / .doc）：基于 undoc 输出 GFM Markdown，按真实分页符与视觉高度智能分页为纸张卡片，支持大纲跳转、分页/连读/页面图切换、超链接与脚注；大图自动调用宿主 Skia 画布压缩为 JPEG 内联显示。\n- Excel（.xlsx / .xlsm / .xlsb / .xls / .ods）：基于 calamine 解析多工作表，采用统一传统 Excel 网格样式（列标、行号、全网格线、合并单元格、公式提示与底部 Sheet 标签栏），支持筛选、行列分页与浅/深色画布切换。\n- PowerPoint（.pptx / .ppt）：基于 undoc 与 OOXML 布局解析，通过宿主原生 Skia 画布渲染高清幻灯片（完整 CJK 系统字体），呈现缩略图栏、可缩放舞台与演讲者备注。\n- 同时实现 preview-v1 无状态分页图片预览接口，兼容空格快速预览与信息面板兜底。",
+  "description": "使用纯 Rust WebAssembly 沙盒驱动的跨平台 Office 预览拓展（仅作用于超级预览与右侧信息面板，不在文件右键菜单显示）：\n- Word（.docx / .doc）：支持 MS Word 式连续分页滚动、单页与页面图三档切换，按真实分页符与视觉高度智能分页，支持大纲跳转、超链接、脚注、文字选中与大图自动压缩；大文档采用轻量块缓存，切换紧凑/标准/宽松瞬时完成。\n- Excel（.xlsx / .xlsm / .xlsb / .xls / .ods）：统一采用传统 Excel 细网格线原生表格，默认无缩放无多余滚动条，支持单元格文字选中复制、列排序、筛选与底部 Sheet 标签点击切换，自动跟随宿主浅/深色主题。\n- PowerPoint（.pptx / .ppt）：支持完整版（缩略图栏 + 舞台 + 备注）与信息面板简版（紧凑舞台 + 翻页）。\n- 同时提供 HiDPI preview-v1 无状态分页图片预览兜底。",
   "developer": "MacExplorer社区",
   "homepage": "https://macexplorer.top/developers/",
-  "changelog": "1.0.0 首次发布：接入 API v4 / A2UI v2 与 preview-v1，支持 Word 分页 Markdown 与大图自动压缩、统一传统 Excel 多 Sheet 网格（浅/深色）及 PPT 幻灯片工作台。",
+  "changelog": "1.1.0：移除右键菜单入口，改为仅作用于超级预览（完整版）与右侧信息面板（简版）；Word 新增 MS Word 式虚拟化分页滚动并修复大文档切换宽松报错；Excel 改为传统细网格原生可选文字表格，自动跟随深浅色且默认无缩放/无多余滚动条；preview-v1 兜底适配 HiDPI。",
   "paid": false,
   "trialDays": 0,
   "hasUserInterface": true,
@@ -28,45 +28,29 @@
     "maxDataMb": 64,
     "maxPreviewFileMb": 64
   },
-  "commands": [
-    {
-      "id": "preview-office",
-      "title": "office预览拓展…",
-      "icon": "document",
-      "match": {
-        "target": "files",
-        "extensions": [
-          ".docx",
-          ".doc",
-          ".xlsx",
-          ".xlsm",
-          ".xlsb",
-          ".xls",
-          ".ods",
-          ".pptx",
-          ".ppt"
-        ],
-        "minSelection": 1,
-        "maxSelection": 1
-      }
-    }
-  ],
+  "commands": [],
   "contributions": {
     "previews": [
       {
         "id": "office-word",
         "extensions": [".docx", ".doc"],
-        "priority": 20
+        "priority": 20,
+        "mode": "both",
+        "supportsCompactSurface": true
       },
       {
         "id": "office-excel",
         "extensions": [".xlsx", ".xlsm", ".xlsb", ".xls", ".ods"],
-        "priority": 20
+        "priority": 20,
+        "mode": "both",
+        "supportsCompactSurface": true
       },
       {
         "id": "office-ppt",
         "extensions": [".pptx", ".ppt"],
-        "priority": 20
+        "priority": 20,
+        "mode": "both",
+        "supportsCompactSurface": true
       }
     ]
   }

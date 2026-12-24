@@ -5,13 +5,23 @@ use crate::canvas_theme::PPT_ORANGE;
 use crate::ppt_engine::ParsedPresentation;
 use crate::ui::common::{format_badge, meta_text_bound};
 
-const SEND_KEYS: &[&str] = &["activeSlide", "showNotes", "slideZoom", "slideResetSeq"];
+const SEND_KEYS: &[&str] = &["activeSlide", "showNotes", "slideZoom", "slideResetSeq", "surfaceMode"];
 
 pub fn build_ppt_surface(
     pres: &ParsedPresentation,
     active_slide: usize,
     thumb_paths: &[String],
     stage_image_path: &str,
+) -> PluginSurfaceV2Schema {
+    build_ppt_surface_with_mode(pres, active_slide, thumb_paths, stage_image_path, false)
+}
+
+pub fn build_ppt_surface_with_mode(
+    pres: &ParsedPresentation,
+    active_slide: usize,
+    thumb_paths: &[String],
+    stage_image_path: &str,
+    compact: bool,
 ) -> PluginSurfaceV2Schema {
     let total = pres.slides.len();
     let safe_idx = active_slide.min(total.saturating_sub(1));
@@ -32,6 +42,47 @@ pub fn build_ppt_surface(
             })
         })
         .collect();
+
+    if compact {
+        let mini_bar = ui_v2::pane_footer(vec![ui_v2::flex_row(
+            6.0,
+            vec![
+                ui_v2::button("‹", "ghost", "ppt_prev")
+                    .prop("size", json!("compact"))
+                    .enabled(PluginUiV2Binding::gt("activeSlide", 0.0)),
+                ui_v2::text_bind(PluginUiV2Binding::template("{activeSlideNum} / {slideCount}"))
+                    .font_size(11.5)
+                    .color("TextMutedBrush")
+                    .text_align("center")
+                    .grow(1.0),
+                ui_v2::button("›", "ghost", "ppt_next")
+                    .prop("size", json!("compact"))
+                    .enabled(PluginUiV2Binding::expr("activeSlide + 1 < slideCount")),
+            ],
+        )])
+        .padding("6,4");
+
+        let compact_stage = ui_v2::box_node(vec![ui_v2::image_path(
+            "contain",
+            PluginUiV2Binding::path("stageImagePath"),
+        )])
+        .bg("SurfaceMutedBrush")
+        .padding("6")
+        .grow(1.0);
+
+        return PluginSurfaceV2Schema::new("office-ppt", &pres.title)
+            .presentation("tab")
+            .send_data_keys(SEND_KEYS)
+            .data("surfaceMode", json!("compact"))
+            .data("activeSlide", json!(safe_idx))
+            .data("activeSlideNum", json!(safe_idx + 1))
+            .data("slideCount", json!(total))
+            .data("stageImagePath", json!(stage_image_path))
+            .data("showNotes", json!(false))
+            .data("slideZoom", json!(1.0))
+            .data("slideResetSeq", json!(0))
+            .root(ui_v2::pane(vec![ui_v2::dock(vec![mini_bar.dock("bottom"), compact_stage])]));
+    }
 
     // ── Header toolbar ───────────────────────────────────────────────────────
     let header = ui_v2::pane_header(vec![ui_v2::flex_row(
@@ -270,6 +321,7 @@ pub fn build_ppt_surface(
         .presentation("tab")
         .size(1180, 740)
         .send_data_keys(SEND_KEYS)
+        .data("surfaceMode", json!("full"))
         .data("activeSlide", json!(safe_idx))
         .data("activeSlideNum", json!(safe_idx + 1))
         .data("slideCount", json!(total))
