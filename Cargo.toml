@@ -22,6 +22,7 @@ members = [
     "plugins/cover-studio",
     "plugins/folder-asset-picker",
     "plugins/sample-preview-plugin",
+    "plugins/office-preview",
 ]
 
 [workspace.dependencies]

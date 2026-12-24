@@ -1,0 +1,18 @@
+[package]
+name = "office_preview"
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+description = "Cross-platform API v4 / A2UI v2 Wasm Office Preview plugin (undoc + calamine)"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+macexplorer_plugin_sdk = { workspace = true }
+calamine = { version = "0.40.0", default-features = false, features = ["dates"] }
+quick-xml = "0.42"
+serde = { workspace = true }
+serde_json = { workspace = true }
+undoc = { version = "0.34.0", default-features = false, features = ["pptx", "ppt", "doc", "xls", "xlsx", "docx", "codepages"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }

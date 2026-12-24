@@ -21,7 +21,7 @@ Mac Explorer 官方插件示例与实用插件合集，基于 [MacExplorer开放
 # 2. 运行全部纯 Rust 单元测试（含 validate_surface_v2 静态校验与 mock_host 离线测试）
 cargo test --workspace
 
-# 3. 编译并打包指定插件（不传参数则打包全部 21 款）
+# 3. 编译并打包指定插件（不传参数则打包全部 22 款）
 ./scripts/build-plugin.sh image-compare svn-workspace wasm-simple-plugin
 ```
 
@@ -36,9 +36,9 @@ cargo test --workspace
 | A2UI 完整工作区 + CLI | [`plugins/svn-workspace`](./plugins/svn-workspace) | SVN 版本控制 | 侧栏扩展与角标、文件列表徽标、动态右键菜单、三栏工作区、`diff_viewer`、`process:exec` 受控命令行 |
 | 无状态文件预览 | [`plugins/sample-preview-plugin`](./plugins/sample-preview-plugin) | 示例预览插件 (.mepvw) | `contributions.previews`、`preview_open` / `preview_render` / `preview_close`、无状态分页 PNG 渲染与单页失败隔离 |
 
-> 目前仓库 `plugins/` 下的 **全部 21 款插件** 均已升级为 **API v4 / A2UI v2**（`apiVersion: 4`）。剩余 10 款插件的完整迁移记录与验证报告见 [docs/sdk-v4-remaining-10-migration.md](./docs/sdk-v4-remaining-10-migration.md)。
+> 目前仓库 `plugins/` 下的 **全部 22 款插件** 均已升级为 **API v4 / A2UI v2**（`apiVersion: 4`）。剩余 10 款插件的完整迁移记录与验证报告见 [docs/sdk-v4-remaining-10-migration.md](./docs/sdk-v4-remaining-10-migration.md)。
 
-## 实用插件合集（17 款）
+## 实用插件合集（18 款）
 
 | 分类 | 插件目录 | 名称 | 核心功能 |
 | :--- | :--- | :--- | :--- |
@@ -51,6 +51,7 @@ cargo test --workspace
 | 视觉与画布 | `photo-grid-contact` | 九宫格切图与胶片联系表 | 九宫格/3:4 切图 + 读取 EXIF 拼胶片联系表 |
 | 视觉与画布 | `code-card-snap` | 代码与笔记颜值卡片 | 代码/Markdown 转带窗口样式与语法着色的分享长图 |
 | 视觉与画布 | `icon-asset-slicer` | 全套图标与表情包切图机 | 主色自动推荐底色、圆角/留白/方形裁剪实时合成与多尺寸网格预览（macOS/iOS/Web/微信） |
+| 文档与媒体 | [`office-preview`](./plugins/office-preview) | office预览拓展 | Word 分页 Markdown（大图自动压缩内联）、统一传统 Excel 多 Sheet 网格（浅/深色切换）、PPT 幻灯片工作台与 `preview-v1` 快速预览 |
 | 文档与媒体 | `pdf-watermark-shield` | PDF 防泄密满屏水印 | PDF 拆页铺满斜向自定义防盗水印并合并回新 PDF |
 | 文档与媒体 | `video-contact-sheet` | 视频剧情缩略图墙 | 实时画布预览、自由行列（2–6）、调色/水印/时间码与多视频抽帧合成 |
 | 网络与 AI | `quick-upload-link` | 图床与文件快传 | 可选压 WebP + 自定义 HTTP 上传、可调色分享 QR、多格式一键复制与历史搜索 |
