@@ -14,4 +14,5 @@ d81f96e8e8145f6211e5fa14e68b504402ae9f5ceca1ea90d8a31212fa17f1c2  privacy-saniti
 6e54b9b4f532af784eaa8cb03e1c4b358f8db2e4e47cdc8f7f174eb453059c24  quick-upload-link-1.0.0.mexplug
 6d7e18770a3c2cebc97ce1c639dc8f3d77cd1b54719a2fad8ffc205348e5e273  repo-pack-for-ai-1.0.0.mexplug
 b99f3378e2c45d75aa25d45c1026930c49262fe302f380829d4bce5e1186b570  shot-beautifier-1.0.0.mexplug
+f5351b88928060e7070dd759ede066150a3d8066283eadd3ed758821623a2f6b  todo-workspace-1.4.1.mexplug
 c62fa8178530dbbd86a1e986be91d33cbdff88b774bd763a65d3838829b88a0b  video-contact-sheet-1.0.0.mexplug

@@ -23,6 +23,7 @@ members = [
     "plugins/folder-asset-picker",
     "plugins/sample-preview-plugin",
     "plugins/office-preview",
+    "plugins/todo-workspace",
 ]
 
 [workspace.dependencies]

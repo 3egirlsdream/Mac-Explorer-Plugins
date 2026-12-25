@@ -43,6 +43,7 @@ cargo test --workspace
 | 分类 | 插件目录 | 名称 | 核心功能 |
 | :--- | :--- | :--- | :--- |
 | 效率与开发 | [`dev-launcher`](./plugins/dev-launcher) | 开发项目启动器 | 轻量启动/重编译 C#/.NET、前端、Rust、Go、Java、Python、Swift、Flutter、C/C++ 与 Docker 项目，双层依赖体检即时报错 |
+| 效率与开发 | [`todo-workspace`](./plugins/todo-workspace) | 待办清单 | 侧边栏直达三栏待办工作区、角标计数、双语自然语言速记、清单/看板/日程/统计四视图、Markdown/JSON 导入导出与文件关联 |
 | 隐私与安全 | `privacy-sanitizer` | 隐私脱敏卫士 | 图片 EXIF 风险检测与清除；文本/日志前后 `diff_viewer` 打码对比、命中统计与自定义通配符规则 |
 | 隐私与安全 | `local-vault-encrypt` | 密信胶囊 | 双页签加密/解密、口令强度条、实时伪装封面画布与封签 QR 预览，兼容解密旧版 `.mevault` |
 | 效率与开发 | `repo-pack-for-ai` | AI 源码打包器 | 5 套忽略预设、可勾选文件清单、Token/体积预算与实时 Markdown/XML 预览 |

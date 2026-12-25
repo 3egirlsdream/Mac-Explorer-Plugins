@@ -1,0 +1,109 @@
+{
+  "id": "com.macexplorer.todo-workspace",
+  "name": "待办清单",
+  "version": "1.4.1",
+  "apiVersion": 4,
+  "runtime": "wasm-wasip1",
+  "entry": "todo_workspace_plugin.wasm",
+  "architecture": "wasm32",
+  "icon": "check",
+  "iconFile": "icon.png",
+  "category": "files",
+  "summary": "侧边栏直达的优雅待办工作区：自然语言速记、清单/看板/日程/统计四视图、子任务、重复规则与文件关联。",
+  "tags": ["待办", "TODO", "清单", "效率", "工作区"],
+  "description": "面向 Mac Explorer 的纯本地待办清单工作区：三栏 Calm macOS 布局，支持自然语言速记解析（中英日期/时间/优先级/清单/标签/重复/预估耗时）、清单/看板/日程/统计四大视图、子任务进度、Undo 撤销、Markdown/JSON 导入导出，以及与本地文件/文件夹的拖拽关联和一键打开。",
+  "developer": "MacExplorer Examples",
+  "homepage": "https://macexplorer.top/developers/sdk.html",
+  "repository": "https://github.com/3egirlsdream/Mac-Explorer-Plugins",
+  "changelog": "1.4.1 所有待办卡片（清单、日程、已完成与看板视图）支持右键菜单，点击「删除」直接删除（支持 ⌘Z 撤销，无二次弹窗），并附带标为完成/置顶/复制为 Markdown 快捷项。\n1.4.0 增强右键「添加到待办清单」与跨会话自动同步：1）右键弹窗新增「新建待办 / 关联到已有待办」模式切换，新建时自动默认当前浏览清单且不再强行覆盖已打开页签的选中任务，关联模式可将所选文件直接去重写入已有待办并支持撤销；2）新增轻量存储版本号 todo_rev_v1 与仅在页签可见时运行的 3 秒版本号检查（无变动零解析零闪烁），外部写入后自动触发单次局部同步，不改视图、不丢草稿、不跳滚动条。\n1.3.4 修复顶部快速添加栏垂直偏上：移除空预览区上方多余的 4px 列间距，输入框与添加按钮统一垂直居中，并精简占位提示避免尾部字符半截裁切。\n1.3.3 修复两项体验问题：1）统计页精简 KPI 副标题（保持节奏 / 近 7 天 / 建议重排），近 7 天柱状图横轴改为「星期 + 数值」双行居中并垂直居中今日达成度圆环，底栏适当加宽「近期完成足迹」并补全悬停提示，消除文字截断；2）右栏详情拆出 5 个卡片级局部插槽（header / attrs / tags / subtasks / attach），勾选/增删子任务、增删标签、关联文件、置顶、改日期、改状态及月历回调等均不再重建 ScrollViewer，彻底修复跳回顶部。\n1.3.2 加宽右栏「提醒时刻」时/分下拉框至 78px（右栏最小宽度调至 280px），消除箭头遮挡数字（如 30/23/55）的裁切问题。\n1.3.1 修复导航行、任务卡片、看板卡片、完成圆圈中间与月历格子空白区域点击无反应（宿主 TryParseBrush 仅解析 # 开头的颜色值，将全部 \"Transparent\" 替换为 \"#00000000\" 以启用完整的 Avalonia 命中测试与悬停高亮）。\n1.3.0 全面改为局部增量更新，彻底消除左上角圆环与整页闪烁：三栏拆分为 7 个独立插槽（rail_brand_slot / rail_nav_slot / rail_footer_slot / center_header_slot / center_top_slot / center_body_slot / inspector_slot），所有日常交互均不再触发整页 replace_root；左上角今日进度圆环仅在完成数或目标变化时重绘，搜索框与速记输入框保留焦点与草稿。\n1.2.1 优化右栏「子任务」卡片：空列表隐藏令人困惑的 0/0 角标并显示一行用途说明；进度条在 0 项完成时也展示清晰轨道并标明「已完成 X/Y」；子任务改为与主任务统一的圆形勾选按钮并加分隔线；底部添加栏采用独立圆角输入槽与明确「添加」按钮，支持连续回车录入。\n1.2.0 日期与时间全部改为控件选择：计划日期与截止日期弹出可视月历选择弹窗（翻月、快捷预设、一键清除），提醒时刻改为时/分原生下拉选择器；右键速记弹窗同步改为日期/时/分下拉，全插件无需手输日期时间。\n1.1.1 修复点击任务卡片空白处无法切换选中（清单与看板卡片均铺满全卡点击热区，同时隔离完成圆圈与置顶按钮防止冒泡双发）；微调中栏副标题间距避免省略号截断。\n1.1.0 界面精修与减法：移除番茄专注逻辑与弹窗，统计页改为「本周完成」与「近期完成足迹」；全部标签/筛选与计数徽标统一为与主程序一致的 7px 圆角矩形（RadiusMd）；修复未勾选圆圈内多余横线，移除冗余优先级竖条，精简页头避免截断，右栏分组改用透明行内输入并统一优先级分段控件。\n1.0.1 修复界面闪烁：移除常驻 60fps 动画进度条并改为零动画原生进度条，移除重复卡片未留白阴影；速记预览、搜索、标题编辑、定时刷新与番茄钟改为局部增量更新（patchNodes），不再整页重建。\n1.0.0 首次发布：接入 API v4 / A2UI v2 三栏工作区、侧栏角标、右键文件添加到待办、自然语言速记、四视图、独立番茄专注弹窗、Skia 统计仪表盘与 Markdown/JSON 导入导出。",
+  "paid": false,
+  "trialDays": 0,
+  "hasUserInterface": true,
+  "permissions": [
+    "files:read",
+    "storage",
+    "clipboard",
+    "workspace:pick",
+    "host:navigation"
+  ],
+  "limits": {
+    "maxMemoryMb": 64,
+    "maxDataMb": 32
+  },
+  "settingsSchema": {
+    "title": "待办清单设置",
+    "subtitle": "配置本地时区偏移、每日完成目标及侧栏角标统计范围（所有数据仅保存在本机沙盒内）。",
+    "sections": [
+      {
+        "title": "时间与目标",
+        "fields": [
+          {
+            "id": "utcOffsetHours",
+            "type": "number",
+            "label": "时区偏移（UTC 小时）",
+            "description": "WASI 沙盒默认使用 UTC，中国大陆请保持 8（支持 -12 到 14）",
+            "default": 8,
+            "min": -12,
+            "max": 14,
+            "step": 1,
+            "suffix": "h"
+          },
+          {
+            "id": "dailyGoal",
+            "type": "number",
+            "label": "每日完成目标",
+            "description": "用于今日圆环进度与近 7 天柱状图参考线",
+            "default": 5,
+            "min": 1,
+            "max": 50,
+            "step": 1,
+            "suffix": "项"
+          }
+        ]
+      },
+      {
+        "title": "侧边栏角标",
+        "fields": [
+          {
+            "id": "badgeScope",
+            "type": "select",
+            "label": "角标统计范围",
+            "default": "today_and_overdue",
+            "options": [
+              { "value": "today_and_overdue", "label": "今天与已逾期（推荐）" },
+              { "value": "overdue_only", "label": "仅已逾期" },
+              { "value": "all_active", "label": "全部未完成" }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "contributions": {
+    "sidebarItems": [
+      {
+        "id": "todo-workspace",
+        "title": "待办清单",
+        "icon": "check",
+        "surfaceId": "workspace",
+        "badgeAction": "sidebar_badge",
+        "defaultVisible": true
+      }
+    ]
+  },
+  "commands": [
+    {
+      "id": "add-to-todo",
+      "title": "添加到待办清单…",
+      "icon": "check",
+      "match": {
+        "target": "any",
+        "anyFile": true,
+        "extensions": [],
+        "fileNames": [],
+        "minSelection": 1,
+        "maxSelection": 20
+      }
+    }
+  ]
+}
