@@ -190,6 +190,8 @@ fn parse_with_calamine(
             cell_kinds.push(row_kinds);
         }
 
+        clear_covered_merge_cells(&mut rows, &mut cell_kinds, &merges);
+
         let mut formulas = BTreeMap::new();
         if let Ok(frange) = wb.worksheet_formula(&sm.name) {
             let (start_r, start_c) = frange.start().unwrap_or((0, 0));
@@ -237,6 +239,37 @@ fn parse_with_calamine(
         warnings,
         compat_mode: false,
     })
+}
+
+pub(crate) fn clear_covered_merge_cells(
+    rows: &mut [Vec<String>],
+    cell_kinds: &mut [Vec<char>],
+    merges: &[MergedRange],
+) {
+    let row_cap = rows.len();
+    let col_cap = rows.iter().map(Vec::len).max().unwrap_or(0);
+    if row_cap == 0 || col_cap == 0 {
+        return;
+    }
+    for merge in merges {
+        let r_start = merge.r1.min(row_cap - 1);
+        let r_end = merge.r2.min(row_cap - 1);
+        let c_start = merge.c1.min(col_cap - 1);
+        let c_end = merge.c2.min(col_cap - 1);
+        for r in r_start..=r_end {
+            for c in c_start..=c_end {
+                if r == merge.r1 && c == merge.c1 {
+                    continue;
+                }
+                if let Some(value) = rows.get_mut(r).and_then(|row| row.get_mut(c)) {
+                    value.clear();
+                }
+                if let Some(kind) = cell_kinds.get_mut(r).and_then(|row| row.get_mut(c)) {
+                    *kind = 's';
+                }
+            }
+        }
+    }
 }
 
 fn parse_with_undoc_fallback(

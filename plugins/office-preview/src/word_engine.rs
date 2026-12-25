@@ -1,9 +1,9 @@
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
 use undoc::model::{
-    Block, HeadingLevel, InlineImage, ListType, Paragraph, Resource, ResourceRole, ResourceType,
-    RevisionType, TextRun,
+    Block, HeadingLevel, ListType, Paragraph, Resource, ResourceRole, ResourceType, RevisionType,
+    TextRun,
 };
 
 use crate::canvas_theme::{
@@ -11,7 +11,9 @@ use crate::canvas_theme::{
     wrap_text_lines, CANVAS_DIVIDER, CANVAS_HEADER_BG, CANVAS_INK, CANVAS_MUTED, CANVAS_SUBTLE,
     PAPER_BG, WORD_BLUE, WORD_BLUE_SOFT,
 };
-use crate::router::{file_extension, file_name_of, format_bytes, join_virtual, write_bytes_chunked};
+use crate::router::{
+    file_extension, file_name_of, format_bytes, join_virtual, write_bytes_chunked,
+};
 
 /// Max inline base64 image bytes allowed per single Markdown page (stays safely below host DataModel limit).
 pub const MAX_PAGE_INLINE_IMAGE_BYTES: usize = 512 * 1024;
@@ -26,6 +28,7 @@ pub const SCROLL_WINDOW_PAGES: usize = 18;
 /// Token prefix used inside cached semantic blocks so Base64 images never bloat `word_blocks.json`.
 const IMG_TOKEN_PREFIX: &str = "{{ME_IMG:";
 const IMG_TOKEN_SUFFIX: &str = "}}";
+pub const WORD_CACHE_SCHEMA_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -69,6 +72,14 @@ impl PageDensity {
             Self::Relaxed => 62.0,
         }
     }
+
+    pub fn spacing_factor(&self) -> f64 {
+        match self {
+            Self::Compact => 0.65,
+            Self::Standard => 1.0,
+            Self::Relaxed => 1.35,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -85,7 +96,71 @@ pub struct CachedImageRef {
     pub inline_data_uri: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WordBlockKind {
+    #[default]
+    Text,
+    Code,
+    Table,
+    Image,
+    Note,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StyledTextFragment {
+    pub text: String,
+    #[serde(default)]
+    pub open: String,
+    #[serde(default)]
+    pub close: String,
+    #[serde(default = "default_font_scale")]
+    pub font_scale: f64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SemanticTableCell {
+    pub markdown: String,
+    pub plain: String,
+    #[serde(default = "default_col_span")]
+    pub col_span: u32,
+    #[serde(default = "default_font_scale")]
+    pub font_scale: f64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SemanticTableRow {
+    #[serde(default)]
+    pub cells: Vec<SemanticTableCell>,
+    #[serde(default)]
+    pub start_columns: Vec<usize>,
+    #[serde(default)]
+    pub height_twips: Option<u32>,
+    #[serde(default)]
+    pub is_header: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SemanticTableData {
+    #[serde(default)]
+    pub column_widths: Vec<u32>,
+    #[serde(default)]
+    pub rows: Vec<SemanticTableRow>,
+}
+
+fn default_font_scale() -> f64 {
+    1.0
+}
+
+fn default_col_span() -> u32 {
+    1
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SemanticWordBlock {
     pub markdown: String,
@@ -101,12 +176,34 @@ pub struct SemanticWordBlock {
     pub omitted_images: usize,
     #[serde(default)]
     pub has_image: bool,
+    #[serde(default)]
+    pub kind: WordBlockKind,
+    #[serde(default)]
+    pub fragments: Vec<StyledTextFragment>,
+    #[serde(default)]
+    pub prefix: String,
+    #[serde(default)]
+    pub continuation_prefix: String,
+    #[serde(default = "default_font_scale")]
+    pub font_scale: f64,
+    #[serde(default)]
+    pub paragraph_spacing: f64,
+    #[serde(default)]
+    pub code_lines: Vec<String>,
+    #[serde(default)]
+    pub table: Option<SemanticTableData>,
+    #[serde(default)]
+    pub image_width_pt: f64,
+    #[serde(default)]
+    pub image_height_pt: f64,
 }
 
 /// Compact density-independent cache stored as `word_blocks.json` (no duplicated pages or Base64 blobs).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CachedWordDocument {
+    #[serde(default)]
+    pub schema_version: u32,
     pub title: String,
     pub format_badge: String,
     pub blocks: Vec<SemanticWordBlock>,
@@ -149,19 +246,6 @@ pub struct ParsedWordDocument {
     pub total_images: usize,
     pub warnings: Vec<String>,
     pub compat_mode: bool,
-}
-
-#[derive(Debug, Clone)]
-struct FlowChunk {
-    markdown: String,
-    weight: f64,
-    heading_level: Option<usize>,
-    heading_title: Option<String>,
-    is_table: bool,
-    hard_break_before: bool,
-    omitted_images: usize,
-    #[allow(dead_code)]
-    has_image: bool,
 }
 
 struct ImageCacheBuilder {
@@ -241,7 +325,10 @@ impl ImageCacheBuilder {
                                         inline_data_uri: None,
                                     },
                                 );
-                                return (Some(format!("{IMG_TOKEN_PREFIX}{key}{IMG_TOKEN_SUFFIX}")), 0);
+                                return (
+                                    Some(format!("{IMG_TOKEN_PREFIX}{key}{IMG_TOKEN_SUFFIX}")),
+                                    0,
+                                );
                             }
                         }
                     }
@@ -257,7 +344,10 @@ impl ImageCacheBuilder {
                             inline_data_uri: Some(format!("data:{mime};base64,{b64}")),
                         },
                     );
-                    return (Some(format!("{IMG_TOKEN_PREFIX}{key}{IMG_TOKEN_SUFFIX}")), 0);
+                    return (
+                        Some(format!("{IMG_TOKEN_PREFIX}{key}{IMG_TOKEN_SUFFIX}")),
+                        0,
+                    );
                 }
             }
         }
@@ -266,8 +356,7 @@ impl ImageCacheBuilder {
         if let (Some(dir), false) = (self.work_dir.as_deref(), res.data.is_empty()) {
             if is_compressible_image(res) {
                 let target = self.per_image_raw_cap.min(MAX_SINGLE_INLINE_IMAGE_BYTES);
-                if let Some((jpeg_bytes, _)) =
-                    compress_image_via_host_canvas(dir, idx, res, target)
+                if let Some((jpeg_bytes, _)) = compress_image_via_host_canvas(dir, idx, res, target)
                 {
                     if let Ok(media_dir) = join_virtual(dir, "word_media") {
                         if let Ok(file_path) = join_virtual(&media_dir, &format!("{key}.jpg")) {
@@ -282,7 +371,10 @@ impl ImageCacheBuilder {
                                         inline_data_uri: None,
                                     },
                                 );
-                                return (Some(format!("{IMG_TOKEN_PREFIX}{key}{IMG_TOKEN_SUFFIX}")), 0);
+                                return (
+                                    Some(format!("{IMG_TOKEN_PREFIX}{key}{IMG_TOKEN_SUFFIX}")),
+                                    0,
+                                );
                             }
                         }
                     }
@@ -291,11 +383,12 @@ impl ImageCacheBuilder {
         }
 
         self.omitted_count += 1;
-        let size_bytes = if res.data.is_empty() { res.size } else { res.data.len() };
-        let placeholder = format!(
-            "> [图片：{alt}（{}）]",
-            format_bytes(size_bytes as u64)
-        );
+        let size_bytes = if res.data.is_empty() {
+            res.size
+        } else {
+            res.data.len()
+        };
+        let placeholder = format!("> [图片：{alt}（{}）]", format_bytes(size_bytes as u64));
         (Some(placeholder), 1)
     }
 }
@@ -336,15 +429,29 @@ pub fn parse_word_to_cached(
             next_hard_break = true;
         }
         if multi_section {
-            if let Some(name) = section.name.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            if let Some(name) = section
+                .name
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
                 blocks.push(SemanticWordBlock {
                     markdown: format!("## {name}"),
                     heading_level: Some(2),
                     heading_title: Some(name.to_string()),
-                    is_table: false,
                     hard_break_before: next_hard_break,
-                    omitted_images: 0,
-                    has_image: false,
+                    kind: WordBlockKind::Text,
+                    fragments: vec![StyledTextFragment {
+                        text: name.to_string(),
+                        open: String::new(),
+                        close: String::new(),
+                        font_scale: 1.25,
+                    }],
+                    prefix: "## ".to_string(),
+                    continuation_prefix: String::new(),
+                    font_scale: 1.25,
+                    paragraph_spacing: 0.4,
+                    ..Default::default()
                 });
                 next_hard_break = false;
             }
@@ -356,55 +463,45 @@ pub fn parse_word_to_cached(
                     next_hard_break = true;
                 }
                 Block::Paragraph(p) => {
-                    let (para_md, heading, omitted, has_image, ends_with_page_break) =
-                        render_paragraph(p, &doc.resources, &mut img_builder);
-                    if let Some(md) = para_md {
-                        blocks.push(SemanticWordBlock {
-                            markdown: md,
-                            heading_level: heading.as_ref().map(|h| h.0),
-                            heading_title: heading.map(|h| h.1),
-                            is_table: false,
-                            hard_break_before: next_hard_break,
-                            omitted_images: omitted,
-                            has_image,
-                        });
-                        next_hard_break = ends_with_page_break;
-                    } else if ends_with_page_break {
-                        next_hard_break = true;
-                    }
+                    next_hard_break = append_paragraph_blocks(
+                        p,
+                        &doc.resources,
+                        &mut img_builder,
+                        next_hard_break,
+                        &mut blocks,
+                    );
                 }
                 Block::Table(t) => {
-                    if let Some(md) = render_table_markdown(t) {
-                        total_tables += 1;
-                        blocks.push(SemanticWordBlock {
-                            markdown: md,
-                            heading_level: None,
-                            heading_title: None,
-                            is_table: true,
-                            hard_break_before: next_hard_break,
-                            omitted_images: 0,
-                            has_image: false,
-                        });
+                    if let Some(block) = build_table_block(t, next_hard_break) {
+                        if block.kind == WordBlockKind::Table {
+                            total_tables += 1;
+                        }
+                        blocks.push(block);
                         next_hard_break = false;
                     }
                 }
                 Block::Image {
                     resource_id,
                     alt_text,
-                    ..
+                    width,
+                    height,
                 } => {
                     let (md_opt, omitted) =
                         img_builder.capture_image(&doc.resources, resource_id, alt_text.as_deref());
                     if let Some(md) = md_opt {
                         let has_img = md.contains(IMG_TOKEN_PREFIX);
+                        let (width_pt, height_pt) =
+                            image_metrics(&doc.resources, resource_id, *width, *height);
                         blocks.push(SemanticWordBlock {
                             markdown: md,
-                            heading_level: None,
-                            heading_title: None,
-                            is_table: false,
                             hard_break_before: next_hard_break,
                             omitted_images: omitted,
                             has_image: has_img,
+                            kind: WordBlockKind::Image,
+                            image_width_pt: width_pt,
+                            image_height_pt: height_pt,
+                            font_scale: 1.0,
+                            ..Default::default()
                         });
                         next_hard_break = false;
                     }
@@ -419,12 +516,18 @@ pub fn parse_word_to_cached(
                     if !text.is_empty() {
                         blocks.push(SemanticWordBlock {
                             markdown: format!("> **注 [{label}]：** {text}"),
-                            heading_level: None,
-                            heading_title: None,
-                            is_table: false,
                             hard_break_before: next_hard_break,
-                            omitted_images: 0,
-                            has_image: false,
+                            kind: WordBlockKind::Note,
+                            fragments: vec![StyledTextFragment {
+                                text,
+                                open: String::new(),
+                                close: String::new(),
+                                font_scale: 1.0,
+                            }],
+                            prefix: format!("> **注 [{label}]：** "),
+                            font_scale: 1.0,
+                            paragraph_spacing: 0.35,
+                            ..Default::default()
                         });
                         next_hard_break = false;
                     }
@@ -433,20 +536,26 @@ pub fn parse_word_to_cached(
         }
     }
 
+    let mut blocks = coalesce_code_blocks(blocks);
     let total_images = primary_resource_images.max(img_builder.emitted_ids.len());
     if blocks.is_empty() {
         blocks.push(SemanticWordBlock {
             markdown: "*（此文档不包含可提取的正文文本）*".to_string(),
-            heading_level: None,
-            heading_title: None,
-            is_table: false,
-            hard_break_before: false,
-            omitted_images: 0,
-            has_image: false,
+            kind: WordBlockKind::Text,
+            fragments: vec![StyledTextFragment {
+                text: "（此文档不包含可提取的正文文本）".to_string(),
+                open: "*".to_string(),
+                close: "*".to_string(),
+                font_scale: 1.0,
+            }],
+            font_scale: 1.0,
+            paragraph_spacing: 0.35,
+            ..Default::default()
         });
     }
 
     Ok(CachedWordDocument {
+        schema_version: WORD_CACHE_SCHEMA_VERSION,
         title: file_name_of(file_name),
         format_badge: badge,
         blocks,
@@ -457,38 +566,609 @@ pub fn parse_word_to_cached(
     })
 }
 
-/// Paginates a cached semantic Word document in memory — instant for 200+ page docs.
-pub fn paginate_cached(cached: &CachedWordDocument, density: PageDensity) -> ParsedWordDocument {
-    let raw_chunks: Vec<FlowChunk> = cached
-        .blocks
+fn default_run_scale(run: &TextRun) -> f64 {
+    run.style
+        .size
+        .map(|half_points| (half_points as f64 / 22.0).clamp(0.75, 2.5))
+        .unwrap_or(1.0)
+}
+
+fn run_markdown_markers(run: &TextRun) -> (String, String) {
+    let mut open = String::new();
+    let mut close = String::new();
+    if run.style.strikethrough && !run.style.code {
+        open.push_str("~~");
+        close.insert_str(0, "~~");
+    }
+    if run.style.code {
+        open.push('`');
+        close.insert(0, '`');
+    } else if run.style.bold && run.style.italic {
+        open.push_str("***");
+        close.insert_str(0, "***");
+    } else if run.style.bold {
+        open.push_str("**");
+        close.insert_str(0, "**");
+    } else if run.style.italic {
+        open.push('*');
+        close.insert(0, '*');
+    }
+    if let Some(url) = run
+        .hyperlink
+        .as_deref()
+        .map(str::trim)
+        .filter(|url| !url.is_empty())
+    {
+        open = format!("[{open}");
+        close = format!("{close}]({url})");
+    }
+    (open, close)
+}
+
+fn runs_to_fragments(runs: &[TextRun]) -> Vec<StyledTextFragment> {
+    let mut fragments = Vec::new();
+    for run in runs {
+        if run.revision == RevisionType::Deleted || run.style.hidden {
+            continue;
+        }
+        let scale = default_run_scale(run);
+        if let Some(label) = run.note.as_deref().filter(|label| !label.is_empty()) {
+            fragments.push(StyledTextFragment {
+                text: label.to_string(),
+                open: "<sup>[".to_string(),
+                close: "]</sup>".to_string(),
+                font_scale: scale,
+            });
+            continue;
+        }
+        if run.text.is_empty() && !run.line_break {
+            continue;
+        }
+        let (open, close) = run_markdown_markers(run);
+        let mut text = if run.style.code {
+            run.text.replace('`', "\\`")
+        } else {
+            run.text.clone()
+        };
+        if run.line_break {
+            text.push('\n');
+        }
+        fragments.push(StyledTextFragment {
+            text,
+            open,
+            close,
+            font_scale: scale,
+        });
+    }
+    trim_fragment_edges(&mut fragments);
+    fragments
+}
+
+fn trim_fragment_edges(fragments: &mut Vec<StyledTextFragment>) {
+    let mut leading = true;
+    for fragment in fragments.iter_mut() {
+        if !leading {
+            break;
+        }
+        let trimmed = fragment.text.trim_start().to_string();
+        if trimmed.is_empty() {
+            fragment.text.clear();
+        } else {
+            fragment.text = trimmed;
+            leading = false;
+        }
+    }
+    let mut trailing = true;
+    for fragment in fragments.iter_mut().rev() {
+        if !trailing {
+            break;
+        }
+        let trimmed = fragment.text.trim_end().to_string();
+        if trimmed.is_empty() {
+            fragment.text.clear();
+        } else {
+            fragment.text = trimmed;
+            trailing = false;
+        }
+    }
+    fragments.retain(|fragment| !fragment.text.is_empty());
+}
+
+fn render_fragments_markdown(fragments: &[StyledTextFragment]) -> String {
+    let mut out = String::new();
+    for fragment in fragments {
+        out.push_str(&fragment.open);
+        out.push_str(&fragment.text);
+        out.push_str(&fragment.close);
+    }
+    out
+}
+
+fn fragments_plain_text(fragments: &[StyledTextFragment]) -> String {
+    fragments
         .iter()
-        .map(|b| FlowChunk {
-            markdown: b.markdown.clone(),
-            weight: estimate_block_weight(
-                &b.markdown,
-                density,
-                b.is_table,
-                b.heading_level,
-                b.has_image,
-            ),
-            heading_level: b.heading_level,
-            heading_title: b.heading_title.clone(),
-            is_table: b.is_table,
-            hard_break_before: b.hard_break_before,
-            omitted_images: b.omitted_images,
-            has_image: b.has_image,
+        .map(|fragment| fragment.text.as_str())
+        .collect()
+}
+
+fn max_fragment_scale(fragments: &[StyledTextFragment]) -> f64 {
+    fragments
+        .iter()
+        .map(|fragment| fragment.font_scale)
+        .fold(1.0, f64::max)
+}
+
+fn split_runs_on_page_breaks(runs: &[TextRun]) -> (Vec<Vec<TextRun>>, bool) {
+    let mut segments = vec![Vec::new()];
+    let mut trailing_break = false;
+    for run in runs {
+        let mut segment_run = run.clone();
+        let has_break = segment_run.page_break;
+        segment_run.page_break = false;
+        let has_content =
+            !segment_run.text.is_empty() || segment_run.line_break || segment_run.note.is_some();
+        if has_content {
+            segments.last_mut().unwrap().push(segment_run);
+            trailing_break = false;
+        }
+        if has_break {
+            trailing_break = true;
+            segments.push(Vec::new());
+        }
+    }
+    (segments, trailing_break)
+}
+
+fn code_lines_from_runs(runs: &[TextRun]) -> Vec<String> {
+    let mut lines = vec![String::new()];
+    for run in runs {
+        if run.revision == RevisionType::Deleted || run.style.hidden {
+            continue;
+        }
+        for ch in run.text.chars() {
+            if ch == '\r' {
+                continue;
+            }
+            if ch == '\n' {
+                lines.push(String::new());
+            } else {
+                lines.last_mut().unwrap().push(ch);
+            }
+        }
+        if run.line_break {
+            lines.push(String::new());
+        }
+    }
+    if lines.len() > 1 && lines.last().is_some_and(String::is_empty) {
+        lines.pop();
+    }
+    lines
+}
+
+fn longest_backtick_run(lines: &[String]) -> usize {
+    let mut longest = 0usize;
+    let mut current = 0usize;
+    for ch in lines.join("\n").chars() {
+        if ch == '`' {
+            current += 1;
+            longest = longest.max(current);
+        } else {
+            current = 0;
+        }
+    }
+    longest
+}
+
+fn detect_code_language(first_line: &str) -> Option<&'static str> {
+    match first_line.trim().to_ascii_lowercase().as_str() {
+        "javascript" | "js" => Some("javascript"),
+        "typescript" | "ts" => Some("typescript"),
+        "jsx" => Some("jsx"),
+        "tsx" => Some("tsx"),
+        "json" => Some("json"),
+        "html" | "htm" => Some("html"),
+        "css" => Some("css"),
+        "scss" => Some("scss"),
+        "less" => Some("less"),
+        "bash" | "shell" | "sh" | "zsh" => Some("bash"),
+        "python" | "py" => Some("python"),
+        "java" => Some("java"),
+        "kotlin" | "kt" => Some("kotlin"),
+        "swift" => Some("swift"),
+        "rust" | "rs" => Some("rust"),
+        "go" | "golang" => Some("go"),
+        "sql" => Some("sql"),
+        "xml" => Some("xml"),
+        "yaml" | "yml" => Some("yaml"),
+        "markdown" | "md" => Some("markdown"),
+        "c" => Some("c"),
+        "c++" | "cpp" | "cc" => Some("cpp"),
+        "c#" | "csharp" | "cs" => Some("csharp"),
+        "php" => Some("php"),
+        "ruby" | "rb" => Some("ruby"),
+        "vue" => Some("vue"),
+        _ => None,
+    }
+}
+
+pub(crate) fn render_code_fence(lines: &[String]) -> String {
+    let (lang, body_lines) = if lines.len() >= 2 {
+        if let Some(detected) = detect_code_language(&lines[0]) {
+            (detected, &lines[1..])
+        } else {
+            ("", lines)
+        }
+    } else {
+        ("", lines)
+    };
+    let fence = "`".repeat(longest_backtick_run(body_lines).max(2) + 1);
+    format!("{fence}{lang}\n{}\n{fence}", body_lines.join("\n"))
+}
+
+fn paragraph_prefix(
+    p: &Paragraph,
+    fragments: &[StyledTextFragment],
+) -> (String, String, Option<(usize, String)>) {
+    if p.heading != HeadingLevel::None {
+        let depth = crate::undoc_fallback::heading_depth(p.heading);
+        let title = fragments_plain_text(fragments)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        return (
+            format!("{} ", "#".repeat(depth)),
+            String::new(),
+            Some((depth, title)),
+        );
+    }
+    if let Some(list) = &p.list_info {
+        if list.list_type != ListType::None {
+            let indent = "  ".repeat(list.level.min(6) as usize);
+            let marker = match list.list_type {
+                ListType::Numbered => format!("{}.", list.number.unwrap_or(1)),
+                ListType::Bullet | ListType::None => "-".to_string(),
+            };
+            let prefix = format!("{indent}{marker} ");
+            let continuation = " ".repeat(prefix.chars().count());
+            return (prefix, continuation, None);
+        }
+    }
+    (String::new(), String::new(), None)
+}
+
+fn paragraph_spacing_units(p: &Paragraph) -> f64 {
+    if p.heading != HeadingLevel::None {
+        0.45
+    } else if p.list_info.is_some() {
+        0.15
+    } else if p.code_block {
+        0.0
+    } else {
+        0.35
+    }
+}
+
+fn image_metrics(
+    resources: &BTreeMap<String, Resource>,
+    resource_id: &str,
+    width_emu: Option<u32>,
+    height_emu: Option<u32>,
+) -> (f64, f64) {
+    if let Some((width, height)) = width_emu.zip(height_emu).filter(|(w, h)| *w > 0 && *h > 0) {
+        return (width as f64 / 12700.0, height as f64 / 12700.0);
+    }
+    if let Some(resource) = resources.get(resource_id) {
+        if let Some((width, height)) = resource
+            .width
+            .zip(resource.height)
+            .filter(|(w, h)| *w > 0 && *h > 0)
+        {
+            return (width as f64 * 0.75, height as f64 * 0.75);
+        }
+    }
+    (320.0, 240.0)
+}
+
+fn append_paragraph_blocks(
+    p: &Paragraph,
+    resources: &BTreeMap<String, Resource>,
+    img_builder: &mut ImageCacheBuilder,
+    initial_hard_break: bool,
+    blocks: &mut Vec<SemanticWordBlock>,
+) -> bool {
+    let (segments, trailing_break) = split_runs_on_page_breaks(&p.runs);
+    let mut emitted = false;
+    let mut code_scale = 1.0f64;
+
+    if p.code_block {
+        for (idx, runs) in segments.iter().enumerate() {
+            if runs.is_empty() && idx > 0 {
+                continue;
+            }
+            let lines = code_lines_from_runs(runs);
+            let scale = runs.iter().map(default_run_scale).fold(1.0, f64::max);
+            code_scale = code_scale.max(scale);
+            let hard_break_before = if emitted { idx > 0 } else { initial_hard_break };
+            blocks.push(SemanticWordBlock {
+                markdown: render_code_fence(&lines),
+                hard_break_before,
+                kind: WordBlockKind::Code,
+                code_lines: lines,
+                font_scale: code_scale,
+                ..Default::default()
+            });
+            emitted = true;
+        }
+    } else {
+        for (idx, runs) in segments.iter().enumerate() {
+            let fragments = runs_to_fragments(runs);
+            if fragments.is_empty() {
+                continue;
+            }
+            let (prefix, continuation_prefix, heading) = paragraph_prefix(p, &fragments);
+            let mut markdown = render_fragments_markdown(&fragments);
+            if !prefix.is_empty() && !markdown.is_empty() {
+                markdown = format!("{prefix}{markdown}");
+            }
+            let scale = max_fragment_scale(&fragments);
+            let hard_break_before = if emitted { idx > 0 } else { initial_hard_break };
+            blocks.push(SemanticWordBlock {
+                markdown,
+                heading_level: heading.as_ref().map(|(level, _)| *level),
+                heading_title: heading.map(|(_, title)| title),
+                hard_break_before,
+                kind: WordBlockKind::Text,
+                fragments,
+                prefix,
+                continuation_prefix,
+                font_scale: scale,
+                paragraph_spacing: paragraph_spacing_units(p),
+                ..Default::default()
+            });
+            emitted = true;
+        }
+    }
+
+    for image in &p.images {
+        if image.hidden {
+            continue;
+        }
+        let (markdown, omitted) =
+            img_builder.capture_image(resources, &image.resource_id, image.alt_text.as_deref());
+        if let Some(markdown) = markdown {
+            let has_image = markdown.contains(IMG_TOKEN_PREFIX);
+            let (width_pt, height_pt) =
+                image_metrics(resources, &image.resource_id, image.width, image.height);
+            blocks.push(SemanticWordBlock {
+                markdown,
+                hard_break_before: if emitted { false } else { initial_hard_break },
+                omitted_images: omitted,
+                has_image,
+                kind: WordBlockKind::Image,
+                image_width_pt: width_pt,
+                image_height_pt: height_pt,
+                font_scale: 1.0,
+                ..Default::default()
+            });
+            emitted = true;
+        }
+    }
+
+    trailing_break
+}
+
+fn build_table_block(
+    t: &undoc::model::Table,
+    hard_break_before: bool,
+) -> Option<SemanticWordBlock> {
+    if t.rows.is_empty() {
+        return None;
+    }
+    if t.rows.len() == 1 && t.rows[0].cells.len() == 1 {
+        let cell = &t.rows[0].cells[0];
+        if is_code_like_table_cell(cell) {
+            let mut code_lines = Vec::new();
+            let mut font_scale = 1.0f64;
+            for paragraph in &cell.content {
+                if !code_lines.is_empty() && !paragraph.runs.is_empty() {
+                    code_lines.push(String::new());
+                }
+                code_lines.extend(code_lines_from_runs(&paragraph.runs));
+                font_scale = font_scale.max(
+                    paragraph
+                        .runs
+                        .iter()
+                        .map(default_run_scale)
+                        .fold(1.0, f64::max),
+                );
+            }
+            while code_lines.len() > 1
+                && code_lines
+                    .last()
+                    .is_some_and(|line| line.trim().is_empty())
+            {
+                code_lines.pop();
+            }
+            if code_lines.iter().any(|line| !line.trim().is_empty()) {
+                return Some(SemanticWordBlock {
+                    markdown: render_code_fence(&code_lines),
+                    hard_break_before,
+                    kind: WordBlockKind::Code,
+                    code_lines,
+                    font_scale,
+                    ..Default::default()
+                });
+            }
+        }
+    }
+    let start_columns_by_row = t.cell_columns();
+    let rows: Vec<SemanticTableRow> = t
+        .rows
+        .iter()
+        .enumerate()
+        .map(|(row_idx, row)| {
+            let cells = row
+                .cells
+                .iter()
+                .map(|cell| {
+                    let mut markdown = cell
+                        .content
+                        .iter()
+                        .map(|p| render_runs_markdown(&p.runs))
+                        .filter(|text| !text.trim().is_empty())
+                        .collect::<Vec<_>>()
+                        .join("<br>");
+                    let mut plain = cell
+                        .content
+                        .iter()
+                        .map(|p| p.plain_text())
+                        .filter(|text| !text.trim().is_empty())
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    for nested in &cell.nested_tables {
+                        let nested_text = nested
+                            .rows
+                            .iter()
+                            .map(|nested_row| {
+                                nested_row
+                                    .cells
+                                    .iter()
+                                    .map(|nested_cell| nested_cell.plain_text())
+                                    .collect::<Vec<_>>()
+                                    .join(" ")
+                            })
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        if !nested_text.trim().is_empty() {
+                            if !plain.is_empty() {
+                                plain.push('\n');
+                            }
+                            plain.push_str(&nested_text);
+                            if !markdown.is_empty() {
+                                markdown.push_str("<br>");
+                            }
+                            markdown.push_str(&nested_text.replace('\n', "<br>"));
+                        }
+                    }
+                    let font_scale = cell
+                        .content
+                        .iter()
+                        .flat_map(|p| p.runs.iter())
+                        .map(default_run_scale)
+                        .fold(1.0, f64::max);
+                    SemanticTableCell {
+                        markdown: markdown
+                            .replace('\n', "<br>")
+                            .replace('|', "\\|")
+                            .trim()
+                            .to_string(),
+                        plain,
+                        col_span: cell.col_span.max(1),
+                        font_scale,
+                    }
+                })
+                .collect();
+            SemanticTableRow {
+                cells,
+                start_columns: start_columns_by_row
+                    .get(row_idx)
+                    .cloned()
+                    .unwrap_or_default(),
+                height_twips: row.height,
+                is_header: row_idx == 0 || row.is_header,
+            }
         })
         .collect();
+    Some(SemanticWordBlock {
+        markdown: render_table_markdown(t).unwrap_or_default(),
+        is_table: true,
+        hard_break_before,
+        kind: WordBlockKind::Table,
+        table: Some(SemanticTableData {
+            column_widths: t.column_widths.clone().unwrap_or_default(),
+            rows,
+        }),
+        font_scale: 1.0,
+        ..Default::default()
+    })
+}
 
-    paginate_chunks(
-        &cached.title,
-        &cached.format_badge,
-        density,
-        raw_chunks,
-        cached.total_tables,
-        cached.total_images,
-        cached.compat_mode,
-    )
+fn is_monospace_font(font: &str) -> bool {
+    let lower = font.to_ascii_lowercase();
+    lower.contains("mono")
+        || lower.contains("consolas")
+        || lower.contains("courier")
+        || lower.contains("menlo")
+        || lower.contains("monaco")
+}
+
+fn is_code_like_table_cell(cell: &undoc::model::Cell) -> bool {
+    let has_line_break = cell
+        .content
+        .iter()
+        .flat_map(|paragraph| paragraph.runs.iter())
+        .any(|run| run.line_break);
+    if !has_line_break {
+        return false;
+    }
+    let mut saw_text = false;
+    for run in cell
+        .content
+        .iter()
+        .flat_map(|paragraph| paragraph.runs.iter())
+    {
+        if run.revision == RevisionType::Deleted || run.style.hidden || run.text.trim().is_empty() {
+            continue;
+        }
+        saw_text = true;
+        let monospace = run.style.code
+            || run
+                .style
+                .font
+                .as_deref()
+                .is_some_and(is_monospace_font);
+        if !monospace {
+            return false;
+        }
+    }
+    saw_text
+}
+
+fn coalesce_code_blocks(blocks: Vec<SemanticWordBlock>) -> Vec<SemanticWordBlock> {
+    let mut result = Vec::with_capacity(blocks.len());
+    let mut pending_code: Option<SemanticWordBlock> = None;
+
+    let flush = |result: &mut Vec<SemanticWordBlock>,
+                 pending_code: &mut Option<SemanticWordBlock>| {
+        if let Some(mut code) = pending_code.take() {
+            code.markdown = render_code_fence(&code.code_lines);
+            result.push(code);
+        }
+    };
+
+    for block in blocks {
+        if block.kind == WordBlockKind::Code {
+            if let Some(pending) = pending_code.as_mut() {
+                if !block.hard_break_before {
+                    pending.code_lines.extend(block.code_lines);
+                    pending.font_scale = pending.font_scale.max(block.font_scale);
+                    continue;
+                }
+            }
+            flush(&mut result, &mut pending_code);
+            pending_code = Some(block);
+        } else {
+            flush(&mut result, &mut pending_code);
+            result.push(block);
+        }
+    }
+    flush(&mut result, &mut pending_code);
+    result
+}
+
+/// Paginates a cached semantic Word document in memory — instant for 200+ page docs.
+pub fn paginate_cached(cached: &CachedWordDocument, density: PageDensity) -> ParsedWordDocument {
+    crate::word_layout::paginate_cached_with_layout(cached, density)
 }
 
 /// Replaces `{{ME_IMG:id}}` placeholders in a single page's Markdown with Base64 `data:` URIs.
@@ -555,74 +1235,6 @@ pub fn parse_word_document_with_workdir(
     Ok(doc)
 }
 
-fn render_paragraph(
-    p: &Paragraph,
-    resources: &BTreeMap<String, Resource>,
-    img_builder: &mut ImageCacheBuilder,
-) -> (Option<String>, Option<(usize, String)>, usize, bool, bool) {
-    let ends_with_page_break = p.runs.iter().any(|r| r.page_break);
-    let mut parts: Vec<String> = Vec::new();
-    let mut omitted = 0usize;
-    let mut has_image = false;
-
-    let inline_md = render_runs_markdown(&p.runs);
-    let trimmed = inline_md.trim();
-    let mut heading: Option<(usize, String)> = None;
-
-    if !trimmed.is_empty() {
-        if p.heading != HeadingLevel::None {
-            let depth = crate::undoc_fallback::heading_depth(p.heading);
-            let hashes = "#".repeat(depth);
-            let plain_title = strip_md_inline(trimmed);
-            heading = Some((depth, plain_title));
-            parts.push(format!("{hashes} {trimmed}"));
-        } else if let Some(list) = &p.list_info {
-            if list.list_type != ListType::None {
-                let indent = "  ".repeat(list.level.min(6) as usize);
-                let marker = match list.list_type {
-                    ListType::Numbered => format!("{}.", list.number.unwrap_or(1)),
-                    ListType::Bullet | ListType::None => "-".to_string(),
-                };
-                parts.push(format!("{indent}{marker} {trimmed}"));
-            } else {
-                parts.push(trimmed.to_string());
-            }
-        } else if p.code_block {
-            let raw = render_paragraph_inline_plain(p);
-            parts.push(format!("```\n{raw}\n```"));
-        } else {
-            parts.push(trimmed.to_string());
-        }
-    }
-
-    for img in &p.images {
-        if img.hidden {
-            continue;
-        }
-        let (md_opt, om) = render_inline_image(img, resources, img_builder);
-        omitted += om;
-        if let Some(md) = md_opt {
-            if md.contains(IMG_TOKEN_PREFIX) {
-                has_image = true;
-            }
-            parts.push(md);
-        }
-    }
-
-    if parts.is_empty() {
-        return (None, None, omitted, has_image, ends_with_page_break);
-    }
-    (Some(parts.join("\n\n")), heading, omitted, has_image, ends_with_page_break)
-}
-
-fn render_inline_image(
-    img: &InlineImage,
-    resources: &BTreeMap<String, Resource>,
-    img_builder: &mut ImageCacheBuilder,
-) -> (Option<String>, usize) {
-    img_builder.capture_image(resources, &img.resource_id, img.alt_text.as_deref())
-}
-
 fn render_paragraph_inline_plain(p: &Paragraph) -> String {
     let mut out = String::new();
     for run in &p.runs {
@@ -678,7 +1290,11 @@ fn render_runs_markdown(runs: &[TextRun]) -> String {
                         piece = format!("~~{piece}~~");
                     }
                 }
-                if let Some(url) = run.hyperlink.as_deref().map(str::trim).filter(|u| !u.is_empty())
+                if let Some(url) = run
+                    .hyperlink
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|u| !u.is_empty())
                 {
                     let label = piece.replace('[', "(").replace(']', ")");
                     piece = format!("[{label}]({url})");
@@ -781,14 +1397,23 @@ fn is_compressible_image(res: &Resource) -> bool {
         let lower = m.to_ascii_lowercase();
         if matches!(
             lower.as_str(),
-            "image/png" | "image/jpeg" | "image/jpg" | "image/gif" | "image/webp" | "image/bmp" | "image/tiff"
+            "image/png"
+                | "image/jpeg"
+                | "image/jpg"
+                | "image/gif"
+                | "image/webp"
+                | "image/bmp"
+                | "image/tiff"
         ) {
             return true;
         }
     }
     if let Some(name) = res.filename.as_deref() {
         let ext = file_extension(name);
-        return matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "tif" | "tiff");
+        return matches!(
+            ext.as_str(),
+            "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "tif" | "tiff"
+        );
     }
     false
 }
@@ -833,8 +1458,10 @@ fn compress_image_via_host_canvas(
         let tw = (src_w * scale).round().clamp(64.0, 1600.0) as i32;
         let th = (src_h * scale).round().clamp(64.0, 1600.0) as i32;
         let out_path = join_virtual(&src_dir, &format!("cmp_{index}_{step}.jpg")).ok()?;
-        let layer = canvas_theme::image_layer(&src_path, 0.0, 0.0, tw as f64, th as f64, "contain", 0.0);
-        let rendered = render_canvas_to_file(tw, th, PAPER_BG, &out_path, "jpeg", quality, vec![layer]);
+        let layer =
+            canvas_theme::image_layer(&src_path, 0.0, 0.0, tw as f64, th as f64, "contain", 0.0);
+        let rendered =
+            render_canvas_to_file(tw, th, PAPER_BG, &out_path, "jpeg", quality, vec![layer]);
         if rendered.is_err() {
             continue;
         }
@@ -846,7 +1473,10 @@ fn compress_image_via_host_canvas(
             continue;
         }
         let fits = bytes.len() <= target_bytes;
-        let smaller = best.as_ref().map(|(b, _)| bytes.len() < b.len()).unwrap_or(true);
+        let smaller = best
+            .as_ref()
+            .map(|(b, _)| bytes.len() < b.len())
+            .unwrap_or(true);
         if smaller {
             best = Some((bytes, (tw, th)));
         }
@@ -890,14 +1520,17 @@ fn probe_image_dimensions(data: &[u8]) -> Option<(u32, u32)> {
             }
             let marker = data[i + 1];
             i += 2;
-            if marker == 0xD8 || marker == 0xD9 || marker == 0x01 || (0xD0..=0xD7).contains(&marker) {
+            if marker == 0xD8 || marker == 0xD9 || marker == 0x01 || (0xD0..=0xD7).contains(&marker)
+            {
                 continue;
             }
             if i + 2 > data.len() {
                 break;
             }
             let seg_len = u16::from_be_bytes([data[i], data[i + 1]]) as usize;
-            if matches!(marker, 0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF) && i + 7 <= data.len() {
+            if matches!(marker, 0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF)
+                && i + 7 <= data.len()
+            {
                 let h = u16::from_be_bytes([data[i + 3], data[i + 4]]) as u32;
                 let w = u16::from_be_bytes([data[i + 5], data[i + 6]]) as u32;
                 if w > 0 && h > 0 {
@@ -935,131 +1568,6 @@ fn encode_base64(input: &[u8]) -> String {
         }
     }
     out
-}
-
-#[allow(clippy::too_many_arguments)]
-fn paginate_chunks(
-    title: &str,
-    badge: &str,
-    density: PageDensity,
-    raw_chunks: Vec<FlowChunk>,
-    total_tables: usize,
-    total_images: usize,
-    compat_mode: bool,
-) -> ParsedWordDocument {
-    let budget = density.line_budget();
-
-    let mut chunks: Vec<FlowChunk> = Vec::with_capacity(raw_chunks.len());
-    for ch in raw_chunks {
-        if ch.is_table && ch.weight > budget * 0.85 {
-            let slices = split_markdown_table(&ch.markdown, (budget * 0.72).max(10.0) as usize);
-            for (si, slice) in slices.into_iter().enumerate() {
-                let w = estimate_block_weight(&slice, density, true, None, false);
-                chunks.push(FlowChunk {
-                    markdown: slice,
-                    weight: w,
-                    heading_level: None,
-                    heading_title: None,
-                    is_table: true,
-                    hard_break_before: si == 0 && ch.hard_break_before,
-                    omitted_images: 0,
-                    has_image: false,
-                });
-            }
-        } else {
-            chunks.push(ch);
-        }
-    }
-
-    let mut pages: Vec<WordPage> = Vec::new();
-    let mut toc: Vec<TocItem> = Vec::new();
-    let mut cur_blocks: Vec<String> = Vec::new();
-    let mut cur_weight = 0.0;
-    let mut cur_hard_break = false;
-    let mut cur_omitted = 0usize;
-    let mut total_words = 0usize;
-
-    let flush = |pages: &mut Vec<WordPage>,
-                 cur_blocks: &mut Vec<String>,
-                 cur_weight: &mut f64,
-                 cur_hard_break: &mut bool,
-                 cur_omitted: &mut usize| {
-        if cur_blocks.is_empty() {
-            return;
-        }
-        let md = cur_blocks.join("\n\n");
-        let wc = count_words(&md);
-        let idx = pages.len();
-        pages.push(WordPage {
-            index: idx,
-            markdown: md,
-            word_count: wc,
-            has_hard_break_before: *cur_hard_break,
-            omitted_images: *cur_omitted,
-        });
-        cur_blocks.clear();
-        *cur_weight = 0.0;
-        *cur_hard_break = false;
-        *cur_omitted = 0;
-    };
-
-    for i in 0..chunks.len() {
-        let ch = &chunks[i];
-        let next_weight = chunks.get(i + 1).map(|n| n.weight).unwrap_or(0.0);
-
-        let should_break_hard = ch.hard_break_before && !cur_blocks.is_empty();
-        let would_overflow = !cur_blocks.is_empty() && (cur_weight + ch.weight > budget);
-        let would_orphan_heading = !cur_blocks.is_empty()
-            && ch.heading_level.is_some()
-            && (cur_weight + ch.weight + next_weight.min(10.0) > budget);
-
-        if should_break_hard || would_overflow || would_orphan_heading {
-            flush(&mut pages, &mut cur_blocks, &mut cur_weight, &mut cur_hard_break, &mut cur_omitted);
-            cur_hard_break = ch.hard_break_before;
-        }
-
-        let target_page_idx = pages.len();
-        if let (Some(level), Some(heading_title)) = (ch.heading_level, &ch.heading_title) {
-            if level <= 3 && toc.len() < 160 {
-                toc.push(TocItem {
-                    id: format!("toc-{target_page_idx}-{}", toc.len()),
-                    level,
-                    title: truncate_to_width(heading_title, 30.0),
-                    page_index: target_page_idx,
-                });
-            }
-        }
-
-        total_words += count_words(&ch.markdown);
-        cur_weight += ch.weight;
-        cur_omitted += ch.omitted_images;
-        cur_blocks.push(ch.markdown.clone());
-    }
-
-    flush(&mut pages, &mut cur_blocks, &mut cur_weight, &mut cur_hard_break, &mut cur_omitted);
-
-    if pages.is_empty() {
-        pages.push(WordPage {
-            index: 0,
-            markdown: "*（空白文档）*".to_string(),
-            word_count: 0,
-            has_hard_break_before: false,
-            omitted_images: 0,
-        });
-    }
-
-    ParsedWordDocument {
-        title: title.to_string(),
-        format_badge: badge.to_string(),
-        density: density.as_str().to_string(),
-        pages,
-        toc,
-        total_words,
-        total_tables,
-        total_images,
-        warnings: Vec::new(),
-        compat_mode,
-    }
 }
 
 /// Splits an oversized Markdown GFM table into chunks that repeat the header + separator row.
@@ -1110,7 +1618,16 @@ pub fn render_word_page_canvas(
 
     let mut layers: Vec<Value> = Vec::new();
     let scale = (w / 760.0).clamp(0.75, 3.2);
-    layers.push(rect_layer(0.0, 0.0, w, 4.0 * scale, Some(WORD_BLUE), None, 0.0, 0.0));
+    layers.push(rect_layer(
+        0.0,
+        0.0,
+        w,
+        4.0 * scale,
+        Some(WORD_BLUE),
+        None,
+        0.0,
+        0.0,
+    ));
     layers.push(text_layer(
         &truncate_to_width(&doc.title, 46.0),
         pad_x,
@@ -1131,11 +1648,18 @@ pub fn render_word_page_canvas(
         "right",
         None,
     ));
-    layers.push(line_layer(pad_x, top_y - 2.0, w - pad_x, top_y - 2.0, 0.8 * scale, CANVAS_DIVIDER));
+    layers.push(line_layer(
+        pad_x,
+        top_y - 2.0,
+        w - pad_x,
+        top_y - 2.0,
+        0.8 * scale,
+        CANVAS_DIVIDER,
+    ));
 
     let mut cy = top_y + 18.0 * scale;
 
-    for block in page.markdown.split("\n\n") {
+    for block in split_page_blocks(&page.markdown) {
         let trimmed = block.trim();
         if trimmed.is_empty() {
             continue;
@@ -1144,7 +1668,14 @@ pub fn render_word_page_canvas(
             break;
         }
         if trimmed == "---" {
-            layers.push(line_layer(pad_x, cy + 6.0 * scale, w - pad_x, cy + 6.0 * scale, 0.9 * scale, CANVAS_DIVIDER));
+            layers.push(line_layer(
+                pad_x,
+                cy + 6.0 * scale,
+                w - pad_x,
+                cy + 6.0 * scale,
+                0.9 * scale,
+                CANVAS_DIVIDER,
+            ));
             cy += 16.0 * scale;
             continue;
         }
@@ -1176,7 +1707,14 @@ pub fn render_word_page_canvas(
                 cy += fs * 1.38;
             }
             if lvl == 1 {
-                layers.push(line_layer(pad_x, cy + 2.0 * scale, w - pad_x, cy + 2.0 * scale, 1.0 * scale, WORD_BLUE_SOFT));
+                layers.push(line_layer(
+                    pad_x,
+                    cy + 2.0 * scale,
+                    w - pad_x,
+                    cy + 2.0 * scale,
+                    1.0 * scale,
+                    WORD_BLUE_SOFT,
+                ));
                 cy += 8.0 * scale;
             } else {
                 cy += 4.0 * scale;
@@ -1201,11 +1739,27 @@ pub fn render_word_page_canvas(
                     } else {
                         PAPER_BG
                     };
-                    layers.push(rect_layer(pad_x, cy, body_w, row_h, Some(bg), Some(CANVAS_DIVIDER), 0.7 * scale, 0.0));
+                    layers.push(rect_layer(
+                        pad_x,
+                        cy,
+                        body_w,
+                        row_h,
+                        Some(bg),
+                        Some(CANVAS_DIVIDER),
+                        0.7 * scale,
+                        0.0,
+                    ));
                     for ci in 0..cols {
                         let cx = pad_x + ci as f64 * col_w;
                         if ci > 0 {
-                            layers.push(line_layer(cx, cy, cx, cy + row_h, 0.6 * scale, CANVAS_DIVIDER));
+                            layers.push(line_layer(
+                                cx,
+                                cy,
+                                cx,
+                                cy + row_h,
+                                0.6 * scale,
+                                CANVAS_DIVIDER,
+                            ));
                         }
                         let cell = row.get(ci).map(|s| s.as_str()).unwrap_or("");
                         layers.push(text_layer(
@@ -1226,6 +1780,60 @@ pub fn render_word_page_canvas(
             continue;
         }
 
+        if trimmed.starts_with("```") {
+            let lines: Vec<&str> = trimmed.lines().collect();
+            let body_end = if lines.len() > 1
+                && lines
+                    .last()
+                    .is_some_and(|line| line.trim().chars().all(|ch| ch == '`'))
+            {
+                lines.len() - 1
+            } else {
+                lines.len()
+            };
+            let body: Vec<&str> = lines
+                .iter()
+                .enumerate()
+                .filter(|(idx, _)| *idx > 0 && *idx < body_end)
+                .map(|(_, line)| *line)
+                .collect();
+            let fs = 10.5 * scale;
+            let line_h = fs * 1.42;
+            let box_h = body.len().max(1) as f64 * line_h + 12.0 * scale;
+            if cy + box_h > bottom_y {
+                cy += 8.0 * scale;
+                continue;
+            }
+            layers.push(rect_layer(
+                pad_x,
+                cy,
+                body_w,
+                box_h,
+                Some(CANVAS_HEADER_BG),
+                Some(CANVAS_DIVIDER),
+                0.7 * scale,
+                4.0 * scale,
+            ));
+            let mut code_y = cy + 6.0 * scale;
+            for line in body {
+                let mut layer = text_layer(
+                    line,
+                    pad_x + 8.0 * scale,
+                    code_y,
+                    fs,
+                    "regular",
+                    CANVAS_INK,
+                    "left",
+                    Some(body_w - 16.0 * scale),
+                );
+                layer["fontFamily"] = json!("Menlo, SF Mono, Consolas, monospace");
+                layers.push(layer);
+                code_y += line_h;
+            }
+            cy += box_h + 10.0 * scale;
+            continue;
+        }
+
         if trimmed.starts_with('>') {
             let clean = trimmed
                 .lines()
@@ -1234,14 +1842,41 @@ pub fn render_word_page_canvas(
                 .join(" ");
             let lines = wrap_text_lines(&clean, (body_w - 20.0 * scale) / (7.0 * scale), 6);
             let box_h = lines.len() as f64 * 18.0 * scale + 12.0 * scale;
-            layers.push(rect_layer(pad_x, cy, body_w, box_h, Some(CANVAS_HEADER_BG), None, 0.0, 4.0 * scale));
-            layers.push(rect_layer(pad_x, cy, 3.5 * scale, box_h, Some(WORD_BLUE), None, 0.0, 2.0 * scale));
+            layers.push(rect_layer(
+                pad_x,
+                cy,
+                body_w,
+                box_h,
+                Some(CANVAS_HEADER_BG),
+                None,
+                0.0,
+                4.0 * scale,
+            ));
+            layers.push(rect_layer(
+                pad_x,
+                cy,
+                3.5 * scale,
+                box_h,
+                Some(WORD_BLUE),
+                None,
+                0.0,
+                2.0 * scale,
+            ));
             let mut qy = cy + 6.0 * scale;
             for ln in lines {
                 if qy + 16.0 * scale > bottom_y {
                     break;
                 }
-                layers.push(text_layer(&ln, pad_x + 12.0 * scale, qy, 11.5 * scale, "regular", CANVAS_MUTED, "left", Some(body_w - 20.0 * scale)));
+                layers.push(text_layer(
+                    &ln,
+                    pad_x + 12.0 * scale,
+                    qy,
+                    11.5 * scale,
+                    "regular",
+                    CANVAS_MUTED,
+                    "left",
+                    Some(body_w - 20.0 * scale),
+                ));
                 qy += 18.0 * scale;
             }
             cy += box_h + 10.0 * scale;
@@ -1256,13 +1891,29 @@ pub fn render_word_page_canvas(
             if cy + fs * 1.45 > bottom_y {
                 break;
             }
-            layers.push(text_layer(&ln, pad_x, cy, fs, "regular", CANVAS_INK, "left", Some(body_w)));
+            layers.push(text_layer(
+                &ln,
+                pad_x,
+                cy,
+                fs,
+                "regular",
+                CANVAS_INK,
+                "left",
+                Some(body_w),
+            ));
             cy += fs * 1.5;
         }
         cy += 8.0 * scale;
     }
 
-    layers.push(line_layer(pad_x, bottom_y + 6.0 * scale, w - pad_x, bottom_y + 6.0 * scale, 0.7 * scale, CANVAS_DIVIDER));
+    layers.push(line_layer(
+        pad_x,
+        bottom_y + 6.0 * scale,
+        w - pad_x,
+        bottom_y + 6.0 * scale,
+        0.7 * scale,
+        CANVAS_DIVIDER,
+    ));
     layers.push(text_layer(
         &format!("第 {} 页 / 共 {} 页", page_index + 1, doc.pages.len()),
         w * 0.5,
@@ -1285,6 +1936,30 @@ pub fn render_word_page_canvas(
     )
 }
 
+fn split_page_blocks(markdown: &str) -> Vec<String> {
+    let mut blocks = Vec::new();
+    let mut current = Vec::new();
+    let mut in_fence = false;
+    for line in markdown.lines() {
+        let is_fence = line.trim_start().starts_with("```");
+        if line.trim().is_empty() && !in_fence {
+            if !current.is_empty() {
+                blocks.push(current.join("\n"));
+                current.clear();
+            }
+            continue;
+        }
+        current.push(line.to_string());
+        if is_fence {
+            in_fence = !in_fence;
+        }
+    }
+    if !current.is_empty() {
+        blocks.push(current.join("\n"));
+    }
+    blocks
+}
+
 fn detect_heading_from_markdown(md: &str) -> Option<(usize, String)> {
     let first = md.lines().next()?.trim();
     if !first.starts_with('#') {
@@ -1302,32 +1977,7 @@ fn detect_heading_from_markdown(md: &str) -> Option<(usize, String)> {
     }
 }
 
-fn estimate_block_weight(
-    md: &str,
-    density: PageDensity,
-    is_table: bool,
-    heading: Option<usize>,
-    has_image: bool,
-) -> f64 {
-    if let Some(level) = heading {
-        return match level {
-            1 => 4.2,
-            2 => 3.2,
-            _ => 2.4,
-        };
-    }
-    if is_table {
-        let rows = md.lines().filter(|l| !l.trim().is_empty()).count();
-        return (rows as f64 * 1.15).max(3.0);
-    }
-    if has_image || md.contains("data:image/") {
-        return 14.0;
-    }
-    let lines = canvas_theme::estimate_wrapped_lines(md, density.line_width_chars()) as f64;
-    lines + 0.85
-}
-
-fn count_words(text: &str) -> usize {
+pub(crate) fn count_words(text: &str) -> usize {
     let cleaned = strip_data_uri_and_tokens(text);
     let mut cjk = 0usize;
     let mut in_word = false;
@@ -1399,7 +2049,25 @@ fn strip_md_inline(s: &str) -> String {
     while let Some(ch) = chars.next() {
         if ch == '\\' {
             if let Some(&next) = chars.peek() {
-                if matches!(next, '\\' | '+' | '-' | '.' | '(' | ')' | '[' | ']' | '*' | '_' | '#' | '|' | '!' | '{' | '}' | '>' | '~') {
+                if matches!(
+                    next,
+                    '\\' | '+'
+                        | '-'
+                        | '.'
+                        | '('
+                        | ')'
+                        | '['
+                        | ']'
+                        | '*'
+                        | '_'
+                        | '#'
+                        | '|'
+                        | '!'
+                        | '{'
+                        | '}'
+                        | '>'
+                        | '~'
+                ) {
                     unescaped.push(next);
                     chars.next();
                     continue;
@@ -1414,7 +2082,11 @@ fn strip_md_inline(s: &str) -> String {
             let abs_mid = start + mid;
             if let Some(end) = out[abs_mid..].find(')') {
                 let alt = out[start + 2..abs_mid].to_string();
-                let label = if alt.is_empty() { "[图片]".to_string() } else { format!("[图片: {alt}]") };
+                let label = if alt.is_empty() {
+                    "[图片]".to_string()
+                } else {
+                    format!("[图片: {alt}]")
+                };
                 out.replace_range(start..abs_mid + end + 1, &label);
                 continue;
             }

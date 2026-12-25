@@ -13,6 +13,7 @@ const SEND_KEYS: &[&str] = &[
     "rowPage",
     "colPage",
     "searchQuery",
+    "clickedSheet",
     "surfaceMode",
 ];
 
@@ -56,7 +57,7 @@ pub fn build_excel_surface_with_mode(
         .iter()
         .map(|s| {
             json!({
-                "id": s.meta.index.to_string(),
+                "id": format!("sheet:{}", s.meta.index),
                 "index": s.meta.index,
                 "name": s.meta.name,
                 "visible": s.meta.visible,
@@ -74,6 +75,10 @@ pub fn build_excel_surface_with_mode(
             PluginUiV2Binding::expr("$item.index == activeSheet ? 'SurfaceElevatedBrush' : 'transparent'"),
         )
         .on("click", "excel_sheet_select")
+        .local_on(
+            "click",
+            vec![PluginLocalAction::set_from("clickedSheet", "$item.index")],
+        )
         .prop("payload", json!({ "sheetIndex": { "$bind": "$item.index" } }))
         .children(vec![ui_v2::dock(vec![
             ui_v2::box_node(vec![ui_v2::spacer(0.0, 2.5)])
@@ -168,6 +173,7 @@ pub fn build_excel_surface_with_mode(
             .data("rowPageCount", json!(window.row_page_count))
             .data("colPage", json!(window.col_page))
             .data("colPageCount", json!(window.col_page_count))
+            .data("clickedSheet", json!(safe_idx))
             .data("colRangeLabel", json!(window.col_range_label))
             .data("rowRangeLabel", json!(window.row_range_label))
             .data("windowSummary", json!(summary))
@@ -259,16 +265,7 @@ pub fn build_excel_surface_with_mode(
     .padding("12,5");
 
     // ── Bottom traditional Excel sheet tab bar ───────────────────────────────
-    let mut footer_items = vec![
-        ui_v2::button("‹", "ghost", "excel_sheet_prev")
-            .prop("size", json!("compact"))
-            .enabled(PluginUiV2Binding::gt("activeSheet", 0.0)),
-        ui_v2::button("›", "ghost", "excel_sheet_next")
-            .prop("size", json!("compact"))
-            .enabled(PluginUiV2Binding::expr("activeSheet + 1 < sheetCount")),
-        ui_v2::divider(true).height(16.0),
-        sheet_strip,
-    ];
+    let mut footer_items = vec![sheet_strip];
     if wb.sheets.len() > 6 {
         footer_items.push(
             ui_v2::select(sheet_select_options, "activeSheetStr")
@@ -305,6 +302,7 @@ pub fn build_excel_surface_with_mode(
         .data("rowPageCount", json!(window.row_page_count))
         .data("colPage", json!(window.col_page))
         .data("colPageCount", json!(window.col_page_count))
+        .data("clickedSheet", json!(safe_idx))
         .data("colRangeLabel", json!(window.col_range_label))
         .data("rowRangeLabel", json!(window.row_range_label))
         .data("windowSummary", json!(summary))

@@ -1553,7 +1553,7 @@ fn extract_media_subset(
     let Ok(mut zip) = zip::ZipArchive::new(Cursor::new(bytes)) else {
         return;
     };
-    for (idx, zip_path) in needed.iter().enumerate() {
+    for zip_path in needed.iter() {
         if out_map.contains_key(*zip_path) {
             continue;
         }
@@ -1568,6 +1568,19 @@ fn extract_media_subset(
             continue;
         }
         let ext = lower.rsplit('.').next().unwrap_or("bin");
+        let mut hash: u64 = 0xcbf29ce484222325;
+        for b in zip_path.as_bytes() {
+            hash ^= *b as u64;
+            hash = hash.wrapping_mul(0x100000001b3);
+        }
+        let fname = format!("m_{hash:016x}.{ext}");
+        let Ok(vp) = join_virtual(media_dir, &fname) else {
+            continue;
+        };
+        if std::fs::metadata(&vp).is_ok() {
+            out_map.insert((*zip_path).to_string(), vp);
+            continue;
+        }
         let Ok(mut entry) = zip.by_name(zip_path) else {
             continue;
         };
@@ -1578,10 +1591,6 @@ fn extract_media_subset(
         if entry.read_to_end(&mut data).is_err() {
             continue;
         }
-        let fname = format!("m_{idx}.{ext}");
-        let Ok(vp) = join_virtual(media_dir, &fname) else {
-            continue;
-        };
         if crate::router::write_bytes_chunked(&vp, &data).is_ok() {
             out_map.insert((*zip_path).to_string(), vp);
         }

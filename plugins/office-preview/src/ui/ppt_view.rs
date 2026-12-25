@@ -5,7 +5,15 @@ use crate::canvas_theme::PPT_ORANGE;
 use crate::ppt_engine::ParsedPresentation;
 use crate::ui::common::{format_badge, meta_text_bound};
 
-const SEND_KEYS: &[&str] = &["activeSlide", "showNotes", "slideZoom", "slideResetSeq", "surfaceMode"];
+const SEND_KEYS: &[&str] = &[
+    "activeSlide",
+    "showNotes",
+    "slideZoom",
+    "slideResetSeq",
+    "clickedSlide",
+    "surfaceMode",
+    "slides",
+];
 
 pub fn build_ppt_surface(
     pres: &ParsedPresentation,
@@ -33,7 +41,7 @@ pub fn build_ppt_surface_with_mode(
         .enumerate()
         .map(|(i, s)| {
             json!({
-                "id": i.to_string(),
+                "id": format!("slide:{i}"),
                 "index": i,
                 "num": i + 1,
                 "title": s.title,
@@ -79,8 +87,9 @@ pub fn build_ppt_surface_with_mode(
             .data("slideCount", json!(total))
             .data("stageImagePath", json!(stage_image_path))
             .data("showNotes", json!(false))
-            .data("slideZoom", json!(1.0))
+            .data("slideZoom", json!(100.0))
             .data("slideResetSeq", json!(0))
+            .data("clickedSlide", json!(safe_idx))
             .root(ui_v2::pane(vec![ui_v2::dock(vec![mini_bar.dock("bottom"), compact_stage])]));
     }
 
@@ -105,17 +114,10 @@ pub fn build_ppt_surface_with_mode(
             .padding("7,2"),
             meta_text_bound(PluginUiV2Binding::template("{activeSlideNum} / {slideCount}")),
             ui_v2::divider(true).height(16.0),
-            ui_v2::local_button(
-                "−",
-                "ghost",
-                vec![PluginLocalAction::set(
-                    "slideZoom",
-                    json!(0.85),
-                )],
-            )
-            .tooltip("缩小")
-            .on("click", "ppt_zoom_out"),
-            ui_v2::text_bind(PluginUiV2Binding::expr("concat(string(round(slideZoom * 100)), '%')"))
+            ui_v2::button("−", "ghost", "ppt_zoom_out")
+                .prop("size", json!("compact"))
+                .tooltip("缩小"),
+            ui_v2::text_bind(PluginUiV2Binding::expr("concat(string(round(slideZoom)), '%')"))
                 .font_size(11.5)
                 .color("TextMutedBrush")
                 .width(42.0)
@@ -127,7 +129,7 @@ pub fn build_ppt_surface_with_mode(
                 "适配",
                 "ghost",
                 vec![
-                    PluginLocalAction::set("slideZoom", json!(1.0)),
+                    PluginLocalAction::set("slideZoom", json!(100.0)),
                     PluginLocalAction::increment("slideResetSeq", 1.0),
                 ],
             )
@@ -157,6 +159,10 @@ pub fn build_ppt_surface_with_mode(
         )
         .prop("borderWidth", json!(1.5))
         .on("click", "ppt_select_slide")
+        .local_on(
+            "click",
+            vec![PluginLocalAction::set_from("clickedSlide", "$item.index")],
+        )
         .prop("payload", json!({ "slideIndex": { "$bind": "$item.index" } }))
         .children(vec![ui_v2::row(
             6.0,
@@ -212,81 +218,71 @@ pub fn build_ppt_surface_with_mode(
     .min_width(156.0);
 
     // ── Center slide stage + bottom speaker notes ────────────────────────────
-    let stage_controls = ui_v2::card("6,3", vec![ui_v2::row(
-        8.0,
-        vec![
-            ui_v2::button("‹ 上一页", "ghost", "ppt_prev")
-                .prop("size", json!("compact"))
-                .enabled(PluginUiV2Binding::gt("activeSlide", 0.0)),
-            ui_v2::text_bind(PluginUiV2Binding::template("{activeSlideNum} / {slideCount}"))
-                .font_size(12.0)
-                .font_weight("medium")
-                .min_width(56.0)
-                .text_align("center"),
-            ui_v2::button("下一页 ›", "ghost", "ppt_next")
-                .prop("size", json!("compact"))
-                .enabled(PluginUiV2Binding::expr("activeSlide + 1 < slideCount")),
-        ],
-    )])
-    .radius(10.0)
-    .shadow("sm")
-    .align_h("center")
-    .margin("0,8,0,0");
-
-    let stage_area = ui_v2::box_node(vec![ui_v2::dock(vec![
-        stage_controls.dock("bottom"),
-        ui_v2::zoom_viewport(
-            "slideZoom",
-            "slideResetSeq",
-            vec![ui_v2::image_path("contain", PluginUiV2Binding::path("stageImagePath"))
+    let stage_area = ui_v2::box_node(vec![ui_v2::zoom_viewport(
+        "slideZoom",
+        "slideResetSeq",
+        vec![ui_v2::box_node(vec![
+            ui_v2::image_path("contain", PluginUiV2Binding::path("stageImagePath"))
                 .radius(6.0)
-                .shadow("surface")],
-        ),
-    ])])
-    .bg("SurfaceMutedBrush")
-    .padding("20,16")
+                .shadow("surface"),
+        ])
+        .padding("10")],
+    )])
+    .padding("10,6")
     .grow(1.0);
 
-    let notes_drawer = ui_v2::card("12,8", vec![ui_v2::column(
-        4.0,
+    let notes_header = ui_v2::flex_row(
+        8.0,
         vec![
-            ui_v2::flex_row(
-                6.0,
-                vec![
-                    ui_v2::text("演讲者备注")
-                        .font_size(11.5)
-                        .font_weight("semibold")
-                        .color("TextMutedBrush"),
-                    ui_v2::badge("有备注", "warning")
-                        .visible(PluginUiV2Binding::not_empty("currentNotes"))
-                        .font_size(10.0),
-                    ui_v2::spacer(0.0, 0.0).grow(1.0),
-                    ui_v2::local_button(
-                        "收起",
-                        "ghost",
-                        vec![PluginLocalAction::set("showNotes", json!(false))],
-                    )
-                    .prop("size", json!("compact")),
-                ],
-            ),
-            ui_v2::scroll(vec![
-                ui_v2::text_bind(PluginUiV2Binding::expr(
-                    "len(currentNotes) > 0 ? currentNotes : '当前幻灯片无演讲者备注'",
-                ))
-                .font_size(12.5)
+            ui_v2::text("演讲者备注")
+                .font_size(12.0)
+                .font_weight("semibold")
                 .color("TextSecondaryBrush")
-                .wrap_text(true)
-                .selectable(true),
-            ])
-            .max_height(88.0),
+                .align_v("center"),
+            ui_v2::badge("有备注", "warning")
+                .visible(PluginUiV2Binding::not_empty("currentNotes"))
+                .font_size(10.0)
+                .align_v("center"),
+            ui_v2::spacer(0.0, 0.0).grow(1.0),
+            ui_v2::local_button(
+                "收起",
+                "ghost",
+                vec![PluginLocalAction::set("showNotes", json!(false))],
+            )
+            .prop("size", json!("compact"))
+            .height(24.0)
+            .align_v("center"),
         ],
-    )])
-    .margin("12,0,12,8")
-    .shadow("sm")
-    .radius(10.0)
+    )
+    .prop("alignItems", json!("center"))
+    .height(26.0);
+
+    let notes_drawer = ui_v2::box_node(vec![
+        ui_v2::card("14,10,14,12", vec![ui_v2::column(
+            6.0,
+            vec![
+                notes_header,
+                ui_v2::divider(false).margin("0,0,0,2"),
+                ui_v2::scroll(vec![
+                    ui_v2::text_bind(PluginUiV2Binding::expr(
+                        "len(currentNotes) > 0 ? currentNotes : '当前幻灯片无演讲者备注'",
+                    ))
+                    .font_size(12.5)
+                    .color("TextSecondaryBrush")
+                    .wrap_text(true)
+                    .selectable(true),
+                ])
+                .max_height(84.0),
+            ],
+        )])
+        .shadow("surface")
+        .radius(10.0),
+    ])
+    .padding("20,12,20,16")
     .visible(PluginUiV2Binding::path("showNotes"));
 
-    let center_pane = ui_v2::dock(vec![notes_drawer.dock("bottom"), stage_area]);
+    let center_pane = ui_v2::box_node(vec![ui_v2::dock(vec![notes_drawer.dock("bottom"), stage_area])])
+        .bg("SurfaceMutedBrush");
 
     let split = ui_v2::workspace_split(&["216", "*"], &[176.0, 360.0], vec![thumb_rail, center_pane]);
 
@@ -296,13 +292,17 @@ pub fn build_ppt_surface_with_mode(
             meta_text_bound(PluginUiV2Binding::template(
                 "第 {activeSlideNum} / {slideCount} 页  ·  主题: {themeName}",
             ))
+            .align_v("center")
             .grow(1.0),
             ui_v2::text("方向键翻页  ·  1–9 快速跳转")
                 .font_size(11.5)
-                .color("TextMutedBrush"),
+                .color("TextMutedBrush")
+                .align_v("center"),
         ],
-    )])
-    .padding("12,6");
+    )
+    .prop("alignItems", json!("center"))])
+    .padding("14,7")
+    .min_height(30.0);
 
     let warning_banner = if !pres.warnings.is_empty() {
         Some(ui_v2::banner("info", "提示", &pres.warnings[0]).margin("10,4,10,0"))
@@ -317,6 +317,11 @@ pub fn build_ppt_surface_with_mode(
     dock_children.push(footer.dock("bottom"));
     dock_children.push(split);
 
+    let mut root_pane = ui_v2::pane(vec![ui_v2::dock(dock_children)]);
+    if thumb_paths.iter().take(24).any(|p| p.is_empty()) && total > 1 {
+        root_pane = root_pane.on("mount", "ppt_load_thumbs");
+    }
+
     let mut schema = PluginSurfaceV2Schema::new("office-ppt", &pres.title)
         .presentation("tab")
         .size(1180, 740)
@@ -330,13 +335,14 @@ pub fn build_ppt_surface_with_mode(
         .data("stageImagePath", json!(stage_image_path))
         .data("currentNotes", json!(current.notes))
         .data("showNotes", json!(!current.notes.is_empty()))
-        .data("slideZoom", json!(1.0))
+        .data("slideZoom", json!(100.0))
         .data("slideResetSeq", json!(0))
+        .data("clickedSlide", json!(safe_idx))
         .shortcut(PluginSurfaceShortcut::action("ArrowLeft", "ppt_prev"))
         .shortcut(PluginSurfaceShortcut::action("ArrowUp", "ppt_prev"))
         .shortcut(PluginSurfaceShortcut::action("ArrowRight", "ppt_next"))
         .shortcut(PluginSurfaceShortcut::action("ArrowDown", "ppt_next"))
-        .root(ui_v2::pane(vec![ui_v2::dock(dock_children)]));
+        .root(root_pane);
 
     for d in 1..=9 {
         schema = schema.shortcut(PluginSurfaceShortcut::action(&format!("D{d}"), &format!("ppt_jump_{d}")));

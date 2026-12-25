@@ -5,6 +5,7 @@ pub mod router;
 pub mod ui;
 pub mod undoc_fallback;
 pub mod word_engine;
+mod word_layout;
 
 #[cfg(test)]
 mod tests;
@@ -29,6 +30,7 @@ use crate::ui::word_view::{
 use crate::word_engine::{
     materialize_page_markdown, paginate_cached, parse_word_document, parse_word_to_cached,
     render_word_page_canvas, CachedWordDocument, PageDensity, SCROLL_WINDOW_PAGES,
+    WORD_CACHE_SCHEMA_VERSION,
 };
 
 const MAX_OFFICE_FILE_BYTES: u64 = 64 * 1024 * 1024;
@@ -45,6 +47,7 @@ struct SessionMemoryCache {
     words: BTreeMap<String, CachedWordDocument>,
     workbooks: BTreeMap<String, ParsedWorkbook>,
     presentations: BTreeMap<String, ParsedPresentation>,
+    ppt_bytes: BTreeMap<String, Vec<u8>>,
 }
 
 thread_local! {
@@ -145,7 +148,6 @@ fn build_surface_for_file(
     match kind {
         DocumentKind::WordDocx | DocumentKind::WordDoc => {
             let cached = parse_word_to_cached(&bytes, file_name, Some(session_dir))?;
-            let _ = save_cache_json(session_dir, "word_blocks.json", &cached);
             let doc = paginate_cached(&cached, PageDensity::Standard);
             MEM_CACHE.with(|c| mem_insert(&mut c.borrow_mut().words, session_dir, cached.clone()));
             let default_mode = if compact { "paged" } else { "scroll" };
@@ -161,14 +163,23 @@ fn build_surface_for_file(
         }
         DocumentKind::Excel => {
             let wb = excel_engine::parse_workbook(&bytes, file_name)?;
-            let _ = save_cache_json(session_dir, "excel.json", &wb);
             MEM_CACHE.with(|c| mem_insert(&mut c.borrow_mut().workbooks, session_dir, wb.clone()));
             Ok(build_excel_surface_with_mode(&wb, 0, 0, 0, "", compact))
         }
         DocumentKind::PowerPointPptx | DocumentKind::PowerPointPpt => {
             let pres = parse_presentation(&bytes, file_name, kind == DocumentKind::PowerPointPpt)?;
-            let _ = save_cache_json(session_dir, "ppt.json", &pres);
-            MEM_CACHE.with(|c| mem_insert(&mut c.borrow_mut().presentations, session_dir, pres.clone()));
+            MEM_CACHE.with(|c| {
+                let mut cache = c.borrow_mut();
+                mem_insert(&mut cache.presentations, session_dir, pres.clone());
+                if !pres.is_legacy_ppt {
+                    if cache.ppt_bytes.len() >= 2 && !cache.ppt_bytes.contains_key(session_dir) {
+                        if let Some(first_key) = cache.ppt_bytes.keys().next().cloned() {
+                            cache.ppt_bytes.remove(&first_key);
+                        }
+                    }
+                    cache.ppt_bytes.insert(session_dir.to_string(), bytes.clone());
+                }
+            });
             let media_dir = join_virtual(session_dir, "media")?;
 
             let stage_path = join_virtual(session_dir, "slide_0.png")?;
@@ -182,15 +193,16 @@ fn build_surface_for_file(
                 false,
             )?;
 
+            // Only render the first thumbnail synchronously for fast initial open;
+            // remaining thumbnails stream in via `ppt_load_thumbs` right after mount.
             let mut thumb_paths = Vec::with_capacity(pres.slides.len());
-            let eager_thumbs = if compact { 0 } else { pres.slides.len().min(24) };
             for i in 0..pres.slides.len() {
-                if i < eager_thumbs {
-                    let tp = join_virtual(session_dir, &format!("thumb_{i}.jpg"))?;
+                if !compact && i == 0 {
+                    let tp = join_virtual(session_dir, "thumb_0.jpg")?;
                     let ok = render_slide_image(
                         &pres,
                         Some(&bytes),
-                        i,
+                        0,
                         PREVIEW_THUMB_WIDTH,
                         &tp,
                         &media_dir,
@@ -239,8 +251,18 @@ fn handle_word_event(
 ) -> Result<SurfaceV2Patch, String> {
     let compact = req.data_str("surfaceMode") == Some("compact");
     let cached: CachedWordDocument = MEM_CACHE
-        .with(|c| c.borrow().words.get(session_dir).cloned())
-        .or_else(|| load_cache_json(session_dir, "word_blocks.json").ok())
+        .with(|c| {
+            c.borrow()
+                .words
+                .get(session_dir)
+                .filter(|word| word.schema_version == WORD_CACHE_SCHEMA_VERSION)
+                .cloned()
+        })
+        .or_else(|| {
+            load_cache_json::<CachedWordDocument>(session_dir, "word_blocks.json")
+                .ok()
+                .filter(|word| word.schema_version == WORD_CACHE_SCHEMA_VERSION)
+        })
         .map(Ok)
         .unwrap_or_else(|| {
             let bytes = read_file_bounded(src_path, MAX_OFFICE_FILE_BYTES)?;
@@ -257,8 +279,10 @@ fn handle_word_event(
         .unwrap_or(if compact { "paged" } else { "scroll" })
         .to_string();
     let cur_scroll_start = req.data_i64("scrollWindowStart").unwrap_or(0).max(0) as usize;
+    let cur_scroll_seq = req.data_i64("scrollSeq").unwrap_or(0).max(0);
     let mut density_changed = false;
     let mut force_scroll_refresh = false;
+    let mut request_scroll = false;
 
     if req.action_id == "word_density" {
         let next_density = PageDensity::from_str(
@@ -271,6 +295,7 @@ fn handle_word_event(
             active_page = 0;
             density_changed = true;
             force_scroll_refresh = true;
+            request_scroll = true;
         }
     }
 
@@ -278,6 +303,10 @@ fn handle_word_event(
     let doc = paginate_cached(&cached, density);
     let total = doc.pages.len().max(1);
 
+    let mut active_toc_id = req.data_str("activeTocId").map(str::to_string);
+    if req.action_id == "word_toc_jump" || req.action_id == "word_page_jump_chip" {
+        // handled inside match below
+    }
     match req.action_id.as_str() {
         "word_prev" => active_page = active_page.saturating_sub(1),
         "word_next" => active_page = (active_page + 1).min(total - 1),
@@ -286,14 +315,28 @@ fn handle_word_event(
                 view_mode = m.to_string();
                 if view_mode == "scroll" {
                     force_scroll_refresh = true;
+                    request_scroll = true;
                 }
             }
         }
         "word_toc_jump" | "word_page_jump_chip" => {
-            if let Some(idx) = payload_usize(req, "pageIndex") {
+            let item_prefix = if req.action_id == "word_toc_jump" {
+                "toc:"
+            } else {
+                "page:"
+            };
+            if let Some(idx) = payload_usize(req, "pageIndex", item_prefix)
+                .or_else(|| req.data_i64("clickedPage").filter(|v| *v >= 0).map(|v| v as usize))
+            {
                 active_page = idx.min(total - 1);
+                if req.action_id == "word_toc_jump" {
+                    active_toc_id = req
+                        .payload_str("tocId")
+                        .or_else(|| req.payload_str("itemId"))
+                        .map(str::to_string);
+                }
                 if view_mode == "scroll" {
-                    force_scroll_refresh = true;
+                    request_scroll = true;
                 }
             }
         }
@@ -306,7 +349,7 @@ fn handle_word_event(
                 if n >= 1 {
                     active_page = (n - 1).min(total - 1);
                     if view_mode == "scroll" {
-                        force_scroll_refresh = true;
+                        request_scroll = true;
                     }
                 }
             }
@@ -314,10 +357,12 @@ fn handle_word_event(
         "word_scroll_prev_window" => {
             active_page = cur_scroll_start.saturating_sub(SCROLL_WINDOW_PAGES);
             force_scroll_refresh = true;
+            request_scroll = true;
         }
         "word_scroll_next_window" => {
             active_page = (cur_scroll_start + SCROLL_WINDOW_PAGES).min(total - 1);
             force_scroll_refresh = true;
+            request_scroll = true;
         }
         _ => {}
     }
@@ -335,7 +380,20 @@ fn handle_word_event(
         .set("viewMode", json!(view_mode))
         .set("density", json!(doc.density))
         .set("pageMarkdown", json!(page_md))
-        .set("jumpPageText", json!((safe_page + 1).to_string()));
+        .set("jumpPageText", json!((safe_page + 1).to_string()))
+        .set("scrollTargetId", json!(format!("sp-{safe_page}")));
+
+    if request_scroll && !compact {
+        patch = patch.set("scrollSeq", json!(cur_scroll_seq + 1));
+    }
+
+    if let Some(toc_id) = active_toc_id.filter(|s| !s.is_empty()) {
+        patch = patch.set("activeTocId", json!(toc_id));
+    } else if !compact && req.action_id != "word_toc_jump" {
+        if let Some(first_on_page) = doc.toc.iter().find(|t| t.page_index == safe_page) {
+            patch = patch.set("activeTocId", json!(first_on_page.id));
+        }
+    }
 
     if !compact {
         patch = patch.set("pageChips", Value::Array(build_page_chip_items(safe_page, total)));
@@ -418,7 +476,9 @@ fn handle_excel_event(
 
     match req.action_id.as_str() {
         "excel_sheet_select" => {
-            if let Some(idx) = payload_usize(req, "sheetIndex") {
+            if let Some(idx) = payload_usize(req, "sheetIndex", "sheet:")
+                .or_else(|| req.data_i64("clickedSheet").filter(|v| *v >= 0).map(|v| v as usize))
+            {
                 active_sheet = idx.min(wb.sheets.len().saturating_sub(1));
                 row_page = 0;
                 col_page = 0;
@@ -485,23 +545,78 @@ fn handle_ppt_event(
         })?;
     let total = pres.slides.len().max(1);
     let mut active = req.data_i64("activeSlide").unwrap_or(0).max(0) as usize;
-    let mut zoom = req.data_f64("slideZoom").unwrap_or(1.0);
+    let mut zoom = req.data_f64("slideZoom").unwrap_or(100.0);
 
     match req.action_id.as_str() {
         "ppt_prev" => active = active.saturating_sub(1),
         "ppt_next" => active = (active + 1).min(total - 1),
         "ppt_select_slide" => {
-            if let Some(idx) = payload_usize(req, "slideIndex") {
+            if let Some(idx) = payload_usize(req, "slideIndex", "slide:")
+                .or_else(|| req.data_i64("clickedSlide").filter(|v| *v >= 0).map(|v| v as usize))
+            {
                 active = idx.min(total - 1);
             }
         }
         "ppt_zoom_in" => {
-            zoom = (zoom * 1.2).clamp(0.5, 3.0);
+            zoom = (zoom * 1.2).clamp(50.0, 300.0);
             return Ok(SurfaceV2Patch::new().set("slideZoom", json!((zoom * 100.0).round() / 100.0)));
         }
         "ppt_zoom_out" => {
-            zoom = (zoom / 1.2).clamp(0.5, 3.0);
+            zoom = (zoom / 1.2).clamp(50.0, 300.0);
             return Ok(SurfaceV2Patch::new().set("slideZoom", json!((zoom * 100.0).round() / 100.0)));
+        }
+        "ppt_load_thumbs" => {
+            let source_bytes = load_ppt_bytes_cached(session_dir, src_path, pres.is_legacy_ppt);
+            let media_dir = join_virtual(session_dir, "media")?;
+            let existing = req
+                .data_model
+                .as_ref()
+                .and_then(|m| m.get("slides"))
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            let cap = pres.slides.len().min(24);
+            let mut updated_slides = Vec::with_capacity(pres.slides.len());
+            let mut any_rendered = false;
+            for (i, s) in pres.slides.iter().enumerate() {
+                let mut cur_path = existing
+                    .get(i)
+                    .and_then(|v| v.get("thumbPath"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                if i < cap && cur_path.is_empty() {
+                    if let Ok(tp) = join_virtual(session_dir, &format!("thumb_{i}.jpg")) {
+                        if render_slide_image(
+                            &pres,
+                            source_bytes.as_deref(),
+                            i,
+                            PREVIEW_THUMB_WIDTH,
+                            &tp,
+                            &media_dir,
+                            true,
+                        )
+                        .is_ok()
+                        {
+                            cur_path = tp;
+                            any_rendered = true;
+                        }
+                    }
+                }
+                updated_slides.push(json!({
+                    "id": format!("slide:{i}"),
+                    "index": i,
+                    "num": i + 1,
+                    "title": s.title,
+                    "hasNotes": !s.notes.is_empty(),
+                    "thumbPath": cur_path,
+                }));
+            }
+            let mut patch = SurfaceV2Patch::new();
+            if any_rendered {
+                patch = patch.set("slides", Value::Array(updated_slides));
+            }
+            return Ok(patch);
         }
         other if other.starts_with("ppt_jump_") => {
             if let Ok(num) = other["ppt_jump_".len()..].parse::<usize>() {
@@ -513,11 +628,7 @@ fn handle_ppt_event(
         _ => {}
     }
 
-    let source_bytes = if pres.is_legacy_ppt {
-        None
-    } else {
-        read_file_bounded(src_path, MAX_OFFICE_FILE_BYTES).ok()
-    };
+    let source_bytes = load_ppt_bytes_cached(session_dir, src_path, pres.is_legacy_ppt);
     let media_dir = join_virtual(session_dir, "media")?;
     let stage_path = join_virtual(session_dir, &format!("slide_{active}.png"))?;
     let _ = render_slide_image(
@@ -537,6 +648,26 @@ fn handle_ppt_event(
         .set("stageImagePath", json!(stage_path))
         .set("currentNotes", json!(notes))
         .set("slideResetSeq", json!(req.data_i64("slideResetSeq").unwrap_or(0) + 1)))
+}
+
+fn load_ppt_bytes_cached(session_dir: &str, src_path: &str, is_legacy_ppt: bool) -> Option<Vec<u8>> {
+    if is_legacy_ppt {
+        return None;
+    }
+    if let Some(cached) = MEM_CACHE.with(|c| c.borrow().ppt_bytes.get(session_dir).cloned()) {
+        return Some(cached);
+    }
+    let bytes = read_file_bounded(src_path, MAX_OFFICE_FILE_BYTES).ok()?;
+    MEM_CACHE.with(|c| {
+        let mut cache = c.borrow_mut();
+        if cache.ppt_bytes.len() >= 2 && !cache.ppt_bytes.contains_key(session_dir) {
+            if let Some(first_key) = cache.ppt_bytes.keys().next().cloned() {
+                cache.ppt_bytes.remove(&first_key);
+            }
+        }
+        cache.ppt_bytes.insert(session_dir.to_string(), bytes.clone());
+    });
+    Some(bytes)
 }
 
 // ── Stateless `preview-v1` Protocol (HiDPI fallback) ─────────────────────────
@@ -698,12 +829,40 @@ fn load_cache_json<T: for<'de> serde::Deserialize<'de>>(session_dir: &str, name:
     serde_json::from_slice(&bytes).map_err(|e| e.to_string())
 }
 
-fn payload_usize(req: &PluginSurfaceV2EventRequest, key: &str) -> Option<usize> {
-    req.payload
+fn payload_usize(
+    req: &PluginSurfaceV2EventRequest,
+    key: &str,
+    item_id_prefix: &str,
+) -> Option<usize> {
+    let explicit = req
+        .payload
         .as_ref()
         .and_then(|m| m.get(key))
-        .and_then(|v| v.as_u64().or_else(|| v.as_f64().map(|f| f as u64)))
-        .map(|u| u as usize)
+        .and_then(json_usize);
+    explicit.or_else(|| {
+        req.payload
+            .as_ref()
+            .and_then(|m| m.get("itemId"))
+            .and_then(Value::as_str)
+            .and_then(|item_id| parse_prefixed_index(item_id, item_id_prefix))
+    })
+}
+
+fn json_usize(value: &Value) -> Option<usize> {
+    value
+        .as_u64()
+        .map(|n| n as usize)
+        .or_else(|| value.as_f64().filter(|n| *n >= 0.0).map(|n| n as usize))
+        .or_else(|| value.as_str().and_then(|text| text.parse::<usize>().ok()))
+}
+
+fn parse_prefixed_index(item_id: &str, prefix: &str) -> Option<usize> {
+    item_id
+        .strip_prefix(prefix)?
+        .split(':')
+        .next()?
+        .parse::<usize>()
+        .ok()
 }
 
 #[allow(dead_code)]

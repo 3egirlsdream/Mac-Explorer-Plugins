@@ -10,12 +10,15 @@ use crate::word_engine::{
 
 const SEND_KEYS: &[&str] = &[
     "activePage",
+    "activeTocId",
     "viewMode",
     "density",
     "showOutline",
     "jumpPageText",
+    "clickedPage",
     "surfaceMode",
     "scrollWindowStart",
+    "scrollSeq",
 ];
 
 pub fn build_word_surface(
@@ -70,7 +73,7 @@ pub fn build_word_surface_with_images(
                     .prop("size", json!("compact"))
                     .enabled(PluginUiV2Binding::gt("activePage", 0.0)),
                 ui_v2::text_bind(PluginUiV2Binding::template(
-                    "{activePageNum} / {pageCount} 页 · {totalWords} 字",
+                    "{activePageNum} / {pageCount} 页（估算） · {totalWords} 字",
                 ))
                 .font_size(11.0)
                 .color("TextMutedBrush")
@@ -98,7 +101,10 @@ pub fn build_word_surface_with_images(
             .data("tocCount", json!(0))
             .data("pageMarkdown", json!(cur_md))
             .data("jumpPageText", json!((safe_page + 1).to_string()))
+            .data("clickedPage", json!(safe_page))
             .data("scrollWindowStart", json!(0))
+            .data("scrollTargetId", json!(format!("sp-{safe_page}")))
+            .data("scrollSeq", json!(0))
             .root(ui_v2::pane(vec![ui_v2::dock(vec![mini_footer.dock("bottom"), compact_card])]));
     }
 
@@ -113,6 +119,7 @@ pub fn build_word_surface_with_images(
         json!({ "value": "relaxed", "label": "宽松" }),
     ];
 
+    let initial_toc_id = doc.toc.first().map(|t| t.id.clone()).unwrap_or_default();
     let toc_items: Vec<Value> = doc
         .toc
         .iter()
@@ -145,7 +152,7 @@ pub fn build_word_surface_with_images(
                 .max_lines(1)
                 .grow(1.0),
             meta_text_bound(PluginUiV2Binding::template(
-                "{pageCount} 页 · {totalWords} 字",
+                "{pageCount} 页（估算） · {totalWords} 字",
             )),
             ui_v2::divider(true).height(16.0),
             ui_v2::local_button(
@@ -158,63 +165,87 @@ pub fn build_word_surface_with_images(
             ui_v2::segmented(mode_options, "viewMode").on("change", "word_mode"),
             ui_v2::segmented(density_options, "density")
                 .on("change", "word_density")
+                .tooltip("估算分页密度，可能与 Word 实际分页不同")
                 .visible(PluginUiV2Binding::expr("viewMode != 'image'")),
         ],
     )])
-    .padding("12,8");
+    .padding("16,8");
 
     // ── Optional Outline / TOC rail ──────────────────────────────────────────
     let toc_row = PluginUiV2Node::new("box")
         .padding("8,5")
         .radius(6.0)
         .cursor("hand")
+        .bind("tooltip", PluginUiV2Binding::path("$item.title"))
         .bind(
             "background",
-            PluginUiV2Binding::expr("$item.pageIndex == activePage ? 'InteractionSelectedBrush' : 'transparent'"),
+            PluginUiV2Binding::expr("$item.id == activeTocId ? 'InteractionSelectedBrush' : 'transparent'"),
         )
         .on("click", "word_toc_jump")
-        .prop("payload", json!({ "pageIndex": { "$bind": "$item.pageIndex" } }))
+        .local_on(
+            "click",
+            vec![
+                PluginLocalAction::set_from("clickedPage", "$item.pageIndex"),
+                PluginLocalAction::set_from("activeTocId", "$item.id"),
+            ],
+        )
+        .prop("payload", json!({ "pageIndex": { "$bind": "$item.pageIndex" }, "tocId": { "$bind": "$item.id" } }))
         .children(vec![ui_v2::flex_row(
             6.0,
             vec![
+                ui_v2::spacer(0.0, 0.0)
+                    .width(10.0)
+                    .visible(PluginUiV2Binding::expr("$item.level >= 2")),
+                ui_v2::spacer(0.0, 0.0)
+                    .width(10.0)
+                    .visible(PluginUiV2Binding::expr("$item.level >= 3")),
                 ui_v2::text_bind(PluginUiV2Binding::path("$item.title"))
                     .font_size(12.0)
                     .max_lines(1)
                     .grow(1.0)
                     .bind(
                         "color",
-                        PluginUiV2Binding::expr("$item.pageIndex == activePage ? 'AccentBrush' : 'TextPrimaryBrush'"),
+                        PluginUiV2Binding::expr("$item.id == activeTocId ? 'AccentBrush' : 'TextPrimaryBrush'"),
                     )
                     .bind(
                         "fontWeight",
-                        PluginUiV2Binding::expr("$item.level == 1 ? 'semibold' : 'regular'"),
+                        PluginUiV2Binding::expr("$item.level == 1 ? 'semibold' : ($item.id == activeTocId ? 'medium' : 'regular')"),
                     ),
                 ui_v2::text_bind(PluginUiV2Binding::path("$item.pageNum"))
                     .font_size(10.5)
-                    .color("TextMutedBrush"),
+                    .color("TextMutedBrush")
+                    .align_v("center"),
             ],
-        )]);
+        )
+        .prop("alignItems", json!("center"))]);
 
-    let outline_rail = ui_v2::card("0", vec![ui_v2::dock(vec![
+    let outline_header = ui_v2::box_node(vec![
         ui_v2::text("文档大纲")
             .font_size(11.5)
             .font_weight("semibold")
-            .color("TextMutedBrush")
-            .padding("10,8,10,4")
-            .dock("top"),
-        ui_v2::scroll(vec![
-            PluginUiV2Node::new("repeat")
-                .prop("layout", json!("column"))
-                .prop("gap", json!(2.0))
-                .prop("keyField", json!("id"))
-                .prop("emptyText", json!("未检测到标题层级"))
-                .bind("items", PluginUiV2Binding::path("toc"))
-                .template(toc_row)
-                .padding("6,2,6,8"),
-        ]),
+            .color("TextMutedBrush"),
+    ])
+    .padding("14,12,14,8");
+
+    let outline_rail = ui_v2::card("0", vec![ui_v2::dock(vec![
+        outline_header.dock("top"),
+        ui_v2::divider(false).margin("12,0,12,0").dock("top"),
+        ui_v2::box_node(vec![
+            ui_v2::scroll(vec![
+                PluginUiV2Node::new("repeat")
+                    .prop("layout", json!("column"))
+                    .prop("gap", json!(2.0))
+                    .prop("keyField", json!("id"))
+                    .prop("emptyText", json!("未检测到标题层级"))
+                    .bind("items", PluginUiV2Binding::path("toc"))
+                    .template(toc_row)
+                    .padding("6,2,10,4"),
+            ]),
+        ])
+        .padding("0,4,4,8"),
     ])])
-    .width(216.0)
-    .margin("12,12,0,12")
+    .width(248.0)
+    .margin("16,16,0,16")
     .shadow("surface")
     .radius(12.0)
     .visible(PluginUiV2Binding::expr("showOutline && tocCount > 0"));
@@ -248,7 +279,7 @@ pub fn build_word_surface_with_images(
                 ui_v2::box_node(vec![
                     ui_v2::markdown("markdown").bind("text", PluginUiV2Binding::path("$item.markdown")),
                 ])
-                .padding("12,8")
+                .padding("4,0")
                 .min_height(380.0),
                 ui_v2::divider(false).margin("24,0,24,0"),
                 ui_v2::box_node(vec![ui_v2::flex_row(
@@ -273,7 +304,7 @@ pub fn build_word_surface_with_images(
         .radius(10.0)
         .align_h("center"),
     ])
-    .padding("24,8,24,8");
+    .padding("20,8,20,8");
 
     let scroll_papers = ui_v2::dock(vec![
         ui_v2::box_node(vec![ui_v2::row(
@@ -289,15 +320,17 @@ pub fn build_word_surface_with_images(
             ],
         )])
         .align_h("center")
-        .padding("0,8,0,8")
+        .padding("0,8,0,12")
         .visible(PluginUiV2Binding::expr("pageCount > 18"))
         .dock("bottom"),
         PluginUiV2Node::new("list")
             .prop("virtualized", json!(true))
             .prop("selectable", json!(false))
             .prop("keyField", json!("id"))
-            .prop("padding", json!("0,10,0,10"))
+            .prop("padding", json!("0,8,0,8"))
             .bind("items", PluginUiV2Binding::path("scrollPages"))
+            .bind("scrollToId", PluginUiV2Binding::path("scrollTargetId"))
+            .bind("scrollSeq", PluginUiV2Binding::path("scrollSeq"))
             .template(paper_card_template),
     ])
     .visible(PluginUiV2Binding::equals("viewMode", json!("scroll")));
@@ -330,7 +363,7 @@ pub fn build_word_surface_with_images(
                     .padding("24,14,24,10"),
                     ui_v2::divider(false).margin("24,0,24,0"),
                     ui_v2::box_node(vec![ui_v2::markdown("pageMarkdown")])
-                        .padding("12,8")
+                        .padding("4,0")
                         .min_height(500.0),
                     ui_v2::divider(false).margin("24,0,24,0"),
                     ui_v2::box_node(vec![ui_v2::flex_row(
@@ -353,29 +386,29 @@ pub fn build_word_surface_with_images(
             .radius(10.0)
             .align_h("center"),
         ])
-        .padding("24,18"),
+        .padding("20,16"),
     ])
     .visible(PluginUiV2Binding::equals("viewMode", json!("paged")));
 
     let image_paper = ui_v2::box_node(vec![ui_v2::zoom_viewport(
         "pageZoom",
         "pageResetSeq",
-        vec![ui_v2::image_path("contain", PluginUiV2Binding::path("pageImagePath"))
-            .radius(8.0)
-            .shadow("surface")],
+        vec![ui_v2::box_node(vec![
+            ui_v2::image_path("contain", PluginUiV2Binding::path("pageImagePath"))
+                .radius(8.0)
+                .shadow("surface"),
+        ])
+        .padding("10")],
     )])
-    .padding("20,16")
+    .padding("10,6")
     .visible(PluginUiV2Binding::equals("viewMode", json!("image")));
 
-    let desk = ui_v2::box_node(vec![PluginUiV2Node::new("overlay").children(vec![
-        scroll_papers,
-        paged_paper,
-        image_paper,
-    ])])
-    .bg("SurfaceMutedBrush")
-    .grow(1.0);
+    let desk = PluginUiV2Node::new("overlay")
+        .children(vec![scroll_papers, paged_paper, image_paper]);
 
-    let content_row = ui_v2::dock(vec![outline_rail.dock("left"), desk]);
+    let content_row = ui_v2::box_node(vec![ui_v2::dock(vec![outline_rail.dock("left"), desk])])
+        .bg("SurfaceMutedBrush")
+        .grow(1.0);
 
     // ── Bottom pagination bar (for single-page & image modes) ────────────────
     let chip_tpl = PluginUiV2Node::new("box")
@@ -387,6 +420,10 @@ pub fn build_word_surface_with_images(
             PluginUiV2Binding::expr("$item.active ? '#2B579A' : 'transparent'"),
         )
         .on("click", "word_page_jump_chip")
+        .local_on(
+            "click",
+            vec![PluginLocalAction::set_from("clickedPage", "$item.index")],
+        )
         .prop("payload", json!({ "pageIndex": { "$bind": "$item.index" } }))
         .children(vec![ui_v2::text_bind(PluginUiV2Binding::path("$item.label"))
             .font_size(11.5)
@@ -437,6 +474,7 @@ pub fn build_word_surface_with_images(
         .data("surfaceMode", json!("full"))
         .data("activePage", json!(safe_page))
         .data("activePageNum", json!(safe_page + 1))
+        .data("activeTocId", json!(initial_toc_id))
         .data("pageCount", json!(total_pages))
         .data("pageWordCount", json!(cur.word_count))
         .data("totalWords", json!(doc.total_words))
@@ -449,6 +487,8 @@ pub fn build_word_surface_with_images(
         .data("pageMarkdown", json!(cur_md))
         .data("scrollPages", Value::Array(scroll_items))
         .data("scrollWindowStart", json!(scroll_start))
+        .data("scrollTargetId", json!(format!("sp-{safe_page}")))
+        .data("scrollSeq", json!(0))
         .data(
             "scrollWindowLabel",
             json!(format!("当前显示第 {}–{} 页 / 共 {} 页", scroll_start + 1, scroll_end, total_pages)),
@@ -459,6 +499,7 @@ pub fn build_word_surface_with_images(
         .data("pageZoom", json!(1.0))
         .data("pageResetSeq", json!(0))
         .data("jumpPageText", json!((safe_page + 1).to_string()))
+        .data("clickedPage", json!(safe_page))
         .shortcut(PluginSurfaceShortcut::action("ArrowLeft", "word_prev"))
         .shortcut(PluginSurfaceShortcut::action("ArrowRight", "word_next"))
         .root(ui_v2::pane(vec![ui_v2::dock(dock_children)]))
@@ -522,7 +563,7 @@ pub fn build_page_chip_items(active_page: usize, total_pages: usize) -> Vec<Valu
         .into_iter()
         .map(|i| {
             json!({
-                "id": format!("p{i}"),
+                "id": format!("page:{i}"),
                 "index": i,
                 "label": (i + 1).to_string(),
                 "active": i == safe,

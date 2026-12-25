@@ -1,3 +1,3 @@
-﻿# Mac Explorer Plugin Artifact Checksum
-808ff6ec1c927e824df61f3fd0050c559b7ee631a334e2892e59de21c9eb903c  office-preview-1.0.0.mexplug
-# mexplug-pack output: artifacts/office-preview/office-preview-1.0.0.mexplug (sha256: 808ff6ec1c927e824df61f3fd0050c559b7ee631a334e2892e59de21c9eb903c)
+# Mac Explorer Plugin Artifact Checksum
+506a50d27090527c159a85decff0b97d5072b28c08145d7cfad11bff5aa9bac6  office-preview-1.3.1.mexplug
+# mexplug-pack output: /Users/jiangxinji/Documents/Mac-Explorer-Plugins/artifacts/office-preview/office-preview-1.3.1.mexplug (sha256: 506a50d27090527c159a85decff0b97d5072b28c08145d7cfad11bff5aa9bac6)
